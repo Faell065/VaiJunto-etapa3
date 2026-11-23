@@ -1,0 +1,14 @@
+services:
+  servidor_caronas:
+    build:
+      context: .
+      dockerfile: Dockerfile.servidor
+    command: ["/app/servidor_exe", "-config", "config/docker/empresa_a.json"]
+    container_name: servidor_caronas_container
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    volumes:
+      # Modificado: Agora aponta para uma subpasta, sem sobrescrever o binário em /app
+      - ./dados_empresas/empresa_a:/app/dados_empresas/empresa_a
+    restart: always

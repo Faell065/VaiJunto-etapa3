@@ -1,0 +1,32 @@
+# Estágio 1: Build da Aplicação em Go
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /app
+
+# Copia os arquivos de código
+COPY go.mod ./
+COPY dominio/ ./dominio/
+COPY protocolo/ ./protocolo/
+COPY servidor/ ./servidor/
+COPY configuracao/ ./configuracao/
+COPY cmd/servidor/ ./cmd/servidor/
+
+# Compila o binário estático
+RUN CGO_ENABLED=0 GOOS=linux go build -o servidor_exe ./cmd/servidor/main.go
+
+# Estágio 2: Imagem final super leve e limpa
+FROM gcr.io/distroless/static-debian12
+
+WORKDIR /app
+
+COPY config/ ./config/
+
+# Copia o binário compilado do estágio anterior
+COPY --from=builder /app/servidor_exe .
+
+# Expõe a porta 8080
+EXPOSE 8080
+EXPOSE 8081
+
+# Executa o servidor (em distroless usamos o caminho direto)
+CMD ["/app/servidor_exe"]

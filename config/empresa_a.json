@@ -1,0 +1,22 @@
+{
+  "empresa": {
+    "id": "empresa_a",
+    "nome": "VaiJunto",
+    "url": "http://192.168.100.196:8081"
+  },
+  "endereco_tcp": "0.0.0.0:8080",
+  "endereco_http": "0.0.0.0:8081",
+  "diretorio_dados": "../dados_empresas/empresa_a",
+  "pares": [
+    {
+      "id": "empresa_b",
+      "nome": "Empresa B",
+      "url": "http://192.168.100.148:8081"
+    },
+    {
+      "id": "empresa_c",
+      "nome": "Empresa C",
+      "url": "http://192.168.100.1:8081"
+    }
+  ]
+}
