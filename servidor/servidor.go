@@ -13,12 +13,15 @@ import (
 	"projeto_redes/configuracao"
 	"projeto_redes/dominio"
 	"projeto_redes/protocolo"
+	"projeto_redes/blockchain"
 )
 
 type Servidor struct {
 	Gerenciador  *dominio.GerenciadorDeRotas
 	Configuracao *configuracao.Configuracao
+	Consenso     *blockchain.GerenciadorConsenso
 
+	muConsenso sync.Mutex
 	muLamport sync.Mutex
 	Lamport   uint64 // Relógio Lógico para marcação temporal distribuída e eventual ordenação causal
 }

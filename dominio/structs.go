@@ -85,10 +85,12 @@ type Itinerario struct {
 }
 
 type Usuario struct {
-	ID    string `json:"id"`
-	Nome  string `json:"nome"`
-	Senha string `json:"senha"`
-	Tipo  string `json:"tipo"`
+	ID           string `json:"id"`
+	Nome         string `json:"nome"`
+	Senha        string `json:"senha"`
+	Tipo         string `json:"tipo"`
+	ChavePublica string `json:"chave_publica,omitempty"`
+	ChavePrivada string `json:"chave_privada,omitempty"`
 }
 
 type Reserva struct {

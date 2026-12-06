@@ -13,13 +13,15 @@ import (
 )
 
 type Empresa struct {
-	ID   string `json:"id"`
-	Nome string `json:"nome"`
-	URL  string `json:"url"`
+	ID           string `json:"id"`
+	Nome         string `json:"nome"`
+	URL          string `json:"url"`
+	ChavePublica string `json:"chave_publica,omitempty"` // Chave pública Ed25519 do nó
 }
 
 type Configuracao struct {
 	Empresa        Empresa   `json:"empresa"`
+	ChavePrivada   string    `json:"chave_privada,omitempty"` // Chave privada Ed25519 desta instância
 	EnderecoTCP    string    `json:"endereco_tcp"`
 	EnderecoHTTP   string    `json:"endereco_http"`
 	DiretorioDados string    `json:"diretorio_dados"`
@@ -27,9 +29,6 @@ type Configuracao struct {
 	ChaveHMAC      string    `json:"chave_hmac,omitempty"`
 }
 
-// Carregar faz o parse do arquivo config.json da respectiva empresa.
-// Não consulta a rede neste momento, para garantir tolerância a falhas na inicialização.
-// Caminhos relativos de dados usam a pasta do arquivo JSON como referência.
 func Carregar(caminho string) (Configuracao, error) {
 	var c Configuracao
 	f, err := os.Open(caminho)
@@ -56,8 +55,6 @@ func Carregar(caminho string) (Configuracao, error) {
 	return c, err
 }
 
-// Validar verifica integridade de portas de rede (TCP e HTTP não podem colidir) 
-// e garante que não existem pares (peers) duplicados na lista de rotas REST.
 func (c Configuracao) Validar() error {
 	for _, endereco := range []string{c.EnderecoTCP, c.EnderecoHTTP} {
 		_, porta, err := net.SplitHostPort(endereco)

@@ -11,6 +11,8 @@ import (
 	"projeto_redes/dominio"
 	"strings"
 	"time"
+
+	"projeto_redes/blockchain"
 )
 
 type RequisicaoBuscaRest struct {
@@ -63,6 +65,7 @@ func NovoServidorConfigurado(c configuracao.Configuracao) *Servidor {
 		Gerenciador:  dominio.NovoGerenciadorComDiretorio(c.DiretorioDados),
 		Configuracao: &c,
 	}
+	_ = servidor.InicializarBlockchain()
 	for _, tx := range servidor.Gerenciador.TransacoesQuePrecisamRecuperacao() {
 		fmt.Printf("[RECUPERAÇÃO] Transação local aguarda decisão: %s estado=%s\n", tx.ID, tx.Estado)
 	}
@@ -72,6 +75,7 @@ func NovoServidorConfigurado(c configuracao.Configuracao) *Servidor {
 	
 	// Goroutine de Recuperação de Estado pós-crash
 	go servidor.RecuperarTransacoes()
+	go servidor.SincronizarBlockchain()
 
 	// Goroutine de limpeza periódica de transações preparadas expiradas (TTL 3 minutos).
 	// Soluciona o vazamento de vagas em caso de isolamento de rede do Participante.
@@ -373,6 +377,93 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 		default:
 			escreverJSON(w, http.StatusNotFound, RespostaErroRest{Erro: "ação de transação inválida"})
 		}
+	})
+
+
+	// Endpoints da Blockchain de Consórcio (Consenso e Auditoria)
+	mux.HandleFunc("/api/v1/blocos/cadeia", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			rejeitarMetodo(w, http.MethodGet)
+			return
+		}
+		if len(configuracoes) == 0 {
+			escreverJSON(w, http.StatusOK, []blockchain.Bloco{})
+			return
+		}
+		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
+		_ = srv.InicializarBlockchain()
+		escreverJSON(w, http.StatusOK, srv.Consenso.Cadeia.ObterTodosBlocos())
+	})
+
+	mux.HandleFunc("/api/v1/blocos/propor", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			rejeitarMetodo(w, http.MethodPost)
+			return
+		}
+		if len(configuracoes) == 0 {
+			escreverJSON(w, http.StatusServiceUnavailable, RespostaErroRest{Erro: "consenso não configurado"})
+			return
+		}
+		var req RequisicaoPropostaBloco
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			escreverJSON(w, http.StatusBadRequest, RespostaErroRest{Erro: "JSON inválido"})
+			return
+		}
+
+		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
+		_ = srv.InicializarBlockchain()
+
+		// 1. Verifica hash e assinaturas das transações do bloco proposto
+		hashCalc, err := blockchain.CalcularHashBloco(req.Bloco)
+		if err != nil || hashCalc != req.Bloco.HashAtual {
+			escreverJSON(w, http.StatusOK, RespostaVotoBloco{Aprovado: false, EmpresaID: e.ID, Motivo: "hash do bloco inválido"})
+			return
+		}
+		ultimo := srv.Consenso.Cadeia.ObterUltimoBloco()
+		if req.Bloco.Indice != ultimo.Indice+1 || req.Bloco.HashAnterior != ultimo.HashAtual {
+			escreverJSON(w, http.StatusOK, RespostaVotoBloco{Aprovado: false, EmpresaID: e.ID, Motivo: "bloco fora de sequência"})
+			return
+		}
+		if err := srv.Consenso.Cadeia.ValidarTransacoesParaNovoBloco(req.Bloco.Transacoes); err != nil {
+			escreverJSON(w, http.StatusOK, RespostaVotoBloco{Aprovado: false, EmpresaID: e.ID, Motivo: err.Error()})
+			return
+		}
+
+		// 2. Assina o hash e devolve o voto positivo
+		assinatura, err := blockchain.AssinarHashBloco(req.Bloco.HashAtual, srv.Consenso.ChavePrivada)
+		if err != nil {
+			escreverJSON(w, http.StatusInternalServerError, RespostaErroRest{Erro: err.Error()})
+			return
+		}
+		escreverJSON(w, http.StatusOK, RespostaVotoBloco{
+			Aprovado:   true,
+			EmpresaID:  e.ID,
+			Assinatura: assinatura,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/blocos/confirmar", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			rejeitarMetodo(w, http.MethodPost)
+			return
+		}
+		if len(configuracoes) == 0 {
+			escreverJSON(w, http.StatusServiceUnavailable, RespostaErroRest{Erro: "consenso não configurado"})
+			return
+		}
+		var bloco blockchain.Bloco
+		if err := json.NewDecoder(r.Body).Decode(&bloco); err != nil {
+			escreverJSON(w, http.StatusBadRequest, RespostaErroRest{Erro: "JSON inválido"})
+			return
+		}
+		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
+		_ = srv.InicializarBlockchain()
+
+		if err := srv.Consenso.Cadeia.AdicionarBloco(bloco, srv.Consenso.ChavesEmpresas, srv.Consenso.QuorumMinimo); err != nil {
+			escreverJSON(w, http.StatusConflict, RespostaErroRest{Erro: err.Error()})
+			return
+		}
+		escreverJSON(w, http.StatusOK, map[string]string{"status": "bloco anexado ao ledger"})
 	})
 
 	return mux

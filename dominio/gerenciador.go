@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"projeto_redes/blockchain"
 )
 
 // CriarRota constrói a estrutura em grafo a partir de uma lista sequencial de cidades
@@ -68,6 +69,11 @@ func NovoGerenciador() *GerenciadorDeRotas {
 
 // CadastrarUsuario utiliza mutex exclusivo para evitar conflito na alocação de IDs.
 func (g *GerenciadorDeRotas) CadastrarUsuario(nome, senha, tipo string) (string, error) {
+	pubKey, privKey, err := blockchain.GerarParDeChaves()
+	if err != nil {
+		return "", err
+	}
+
 	g.muUsuarios.Lock()
 
 	baseNome := strings.ToLower(strings.ReplaceAll(nome, " ", "_"))
@@ -80,10 +86,12 @@ func (g *GerenciadorDeRotas) CadastrarUsuario(nome, senha, tipo string) (string,
 	}
 
 	g.Usuarios[idGerado] = &Usuario{
-		ID:    idGerado,
-		Nome:  nome,
-		Senha: senha,
-		Tipo:  tipo,
+		ID:           idGerado,
+		Nome:         nome,
+		Senha:        senha,
+		Tipo:         tipo,
+		ChavePublica: pubKey,
+		ChavePrivada: privKey,
 	}
 	g.muUsuarios.Unlock()
 
@@ -91,6 +99,17 @@ func (g *GerenciadorDeRotas) CadastrarUsuario(nome, senha, tipo string) (string,
 		return "", err
 	}
 	return idGerado, nil
+}
+
+// ObterUsuario retorna uma cópia segura dos dados cadastrais e chaves do usuário.
+func (g *GerenciadorDeRotas) ObterUsuario(idUsuario string) (Usuario, bool) {
+	g.muUsuarios.RLock()
+	defer g.muUsuarios.RUnlock()
+	u, existe := g.Usuarios[idUsuario]
+	if !existe {
+		return Usuario{}, false
+	}
+	return *u, true
 }
 
 // Autenticar exige apenas trava de leitura, permitindo logins paralelos simultâneos.
