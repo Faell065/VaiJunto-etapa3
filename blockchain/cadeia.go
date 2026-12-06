@@ -52,12 +52,30 @@ func (bc *Blockchain) ObterUltimoBloco() Bloco {
 	return bc.Blocos[len(bc.Blocos)-1]
 }
 
-// ObterTodosBlocos retorna uma cópia segura da cadeia para auditoria ou sincronização.
+// ObterTodosBlocos retorna uma cópia segura e isolada da cadeia para auditoria ou sincronização.
 func (bc *Blockchain) ObterTodosBlocos() []Bloco {
 	bc.mu.RLock()
 	defer bc.mu.RUnlock()
 	copia := make([]Bloco, len(bc.Blocos))
-	copy(copia, bc.Blocos)
+	for i, b := range bc.Blocos {
+		copia[i] = clonarBloco(b)
+	}
+	return copia
+}
+
+// clonarBloco cria uma cópia profunda (deep copy) do bloco, isolando slices e mapas na memória.
+func clonarBloco(b Bloco) Bloco {
+	copia := b
+	if b.Transacoes != nil {
+		copia.Transacoes = make([]Transacao, len(b.Transacoes))
+		copy(copia.Transacoes, b.Transacoes)
+	}
+	if b.AssinaturasValidadores != nil {
+		copia.AssinaturasValidadores = make(map[string]string, len(b.AssinaturasValidadores))
+		for k, v := range b.AssinaturasValidadores {
+			copia.AssinaturasValidadores[k] = v
+		}
+	}
 	return copia
 }
 
@@ -135,7 +153,7 @@ func (bc *Blockchain) AdicionarBloco(novoBloco Bloco, chavesEmpresas map[string]
 		return err
 	}
 
-	bc.Blocos = append(bc.Blocos, novoBloco)
+	bc.Blocos = append(bc.Blocos, clonarBloco(novoBloco))
 	return bc.salvarSemTrava()
 }
 
