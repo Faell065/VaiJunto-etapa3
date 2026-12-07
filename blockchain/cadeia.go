@@ -3,6 +3,7 @@ package blockchain
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 )
@@ -99,11 +100,31 @@ func ValidarBloco(bloco Bloco, anterior Bloco, chavesEmpresas map[string]string,
 	if hashCalculado != bloco.HashAtual {
 		return fmt.Errorf("fraude detectada no bloco %d: hash_atual adulterado", bloco.Indice)
 	}
+	chaveProponente, proponenteConhecido := chavesEmpresas[bloco.ProponenteID]
+	assinaturaProponente := bloco.AssinaturasValidadores[bloco.ProponenteID]
+	if !proponenteConhecido || !VerificarAssinaturaBloco(bloco.HashAtual, chaveProponente, assinaturaProponente) {
+		return fmt.Errorf("bloco %d sem assinatura válida do proponente", bloco.Indice)
+	}
 
 	// 4. Verifica a assinatura Ed25519 de cada transação interna
 	for _, tx := range bloco.Transacoes {
 		if !VerificarAssinaturaTransacao(tx) {
 			return fmt.Errorf("transação %s possui assinatura Ed25519 inválida", tx.ID)
+		}
+		if !ChavePublicaValida(tx.Destinatario) {
+			return fmt.Errorf("transação %s possui destinatário inválido", tx.ID)
+		}
+		if tx.Tipo == TxRecarga {
+			emissorAutorizado := false
+			for _, chave := range chavesEmpresas {
+				if tx.Remetente == chave {
+					emissorAutorizado = true
+					break
+				}
+			}
+			if !emissorAutorizado {
+				return fmt.Errorf("transação %s: emissor não autorizado para criar tokens", tx.ID)
+			}
 		}
 	}
 
@@ -133,10 +154,14 @@ func ValidarCadeiaCompleta(blocos []Bloco, chavesEmpresas map[string]string, quo
 	if blocos[0].HashAtual != genesisEsperado.HashAtual {
 		return fmt.Errorf("bloco gênesis adulterado ou incompatível")
 	}
+	estado := novoEstadoConsorcio()
 
 	for i := 1; i < len(blocos); i++ {
 		if err := ValidarBloco(blocos[i], blocos[i-1], chavesEmpresas, quorumMinimo); err != nil {
 			return err
+		}
+		if err := aplicarTransacoesValidadas(estado, blocos[i].Transacoes, chavesEmpresas); err != nil {
+			return fmt.Errorf("regras do ledger violadas no bloco %d: %w", blocos[i].Indice, err)
 		}
 	}
 
@@ -148,13 +173,42 @@ func (bc *Blockchain) AdicionarBloco(novoBloco Bloco, chavesEmpresas map[string]
 	bc.mu.Lock()
 	defer bc.mu.Unlock()
 
-	ultimo := bc.Blocos[len(bc.Blocos)-1]
-	if err := ValidarBloco(novoBloco, ultimo, chavesEmpresas, quorumMinimo); err != nil {
+	blocos := make([]Bloco, 0, len(bc.Blocos)+1)
+	blocos = append(blocos, bc.Blocos...)
+	blocos = append(blocos, clonarBloco(novoBloco))
+	if err := ValidarCadeiaCompleta(blocos, chavesEmpresas, quorumMinimo); err != nil {
 		return err
 	}
 
 	bc.Blocos = append(bc.Blocos, clonarBloco(novoBloco))
 	return bc.salvarSemTrava()
+}
+
+func aplicarTransacoesValidadas(estado *EstadoConsorcio, transacoes []Transacao, chavesEmpresas map[string]string) error {
+	for _, tx := range transacoes {
+		if !VerificarAssinaturaTransacao(tx) {
+			return fmt.Errorf("assinatura inválida na transação %s", tx.ID)
+		}
+		if tx.Tipo == TxRecarga {
+			permitido := false
+			for _, chave := range chavesEmpresas {
+				if tx.Remetente == chave {
+					permitido = true
+					break
+				}
+			}
+			if !permitido {
+				return fmt.Errorf("emissor não autorizado na transação %s", tx.ID)
+			}
+		}
+		if math.IsNaN(tx.Valor) || math.IsInf(tx.Valor, 0) {
+			return fmt.Errorf("valor inválido na transação %s", tx.ID)
+		}
+		if err := estado.aplicarTransacaoNoEstado(tx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SubstituirCadeiaSeValida permite que um nó corrompido ou atrasado se recupere usando a cadeia da maioria.

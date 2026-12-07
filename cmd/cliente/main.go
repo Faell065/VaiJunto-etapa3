@@ -16,6 +16,7 @@ import (
 )
 
 var enderecoServidor = "127.0.0.1:8080"
+var tokenSessao string
 
 func main() {
 	reader := bufio.NewReader(os.Stdin)
@@ -128,6 +129,7 @@ func realizarCadastro(reader *bufio.Reader, tipoUsuario string) {
 }
 
 func realizarLoginComRetorno(reader *bufio.Reader, tipoUsuario string) (bool, string) {
+	tokenSessao = ""
 	fmt.Print("Insira seu ID de Usuário: ")
 	idUsuario, _ := reader.ReadString('\n')
 	idUsuario = strings.TrimSpace(idUsuario)
@@ -151,12 +153,16 @@ func realizarLoginComRetorno(reader *bufio.Reader, tipoUsuario string) (bool, st
 
 	fmt.Printf("\n[RESPOSTA] %s\n", resp.Mensagem)
 	if resp.Sucesso {
+		tokenSessao = resp.DadosJSON
 		return true, idUsuario
 	}
 	return false, ""
 }
 
 func enviarRequisicao(req protocolo.Requisicao) (protocolo.Resposta, error) {
+	if req.TipoAcao != "LOGIN" && req.TipoAcao != "CADASTRAR_USUARIO" && req.TipoAcao != "BUSCAR_ITINERARIO" {
+		req.TokenSessao = tokenSessao
+	}
 	conn, err := net.Dial("tcp", enderecoServidor)
 	if err != nil {
 		return protocolo.Resposta{}, fmt.Errorf("não foi possível conectar ao servidor: %v", err)
@@ -199,6 +205,8 @@ func menuMotorista(reader *bufio.Reader, idMotorista string) {
 		fmt.Println("4 - Minha Carteira e Reputação (Blockchain)")
 		fmt.Println("5 - Avaliar Passageiro")
 		fmt.Println("6 - Auditar Histórico da Blockchain (Ledger)")
+		fmt.Println("7 - Migrar reputação para uma nova empresa")
+		fmt.Println("8 - Registrar ausência ou denúncia")
 		fmt.Println("0 - Deslogar")
 		fmt.Print("Escolha: ")
 
@@ -322,6 +330,10 @@ func menuMotorista(reader *bufio.Reader, idMotorista string) {
 
 		case "6":
 			exibirAuditoriaBlockchain(idMotorista)
+		case "7":
+			fluxoMigrarReputacao(reader, idMotorista)
+		case "8":
+			fluxoOcorrencia(reader, idMotorista)
 		}
 	}
 }
@@ -341,6 +353,8 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 		fmt.Println("7 - Avaliar Motorista")
 		fmt.Println("8 - Consultar Reputação Pública de Usuário")
 		fmt.Println("9 - Auditar Histórico da Blockchain (Ledger)")
+		fmt.Println("10 - Registrar ausência ou denúncia")
+		fmt.Println("11 - Migrar reputação para uma nova empresa")
 		fmt.Println("0 - Deslogar")
 		fmt.Print("Escolha: ")
 
@@ -483,15 +497,10 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 
 		case "4":
 			idReserva := lerTextoValido(reader, "\nDigite o ID da Reserva que deseja cancelar: ")
-			fmt.Print("Simular cancelamento tardio (aplicar multa de 20% do consórcio)? (s/n): ")
-			tardioStr, _ := reader.ReadString('\n')
-			tardio := strings.ToLower(strings.TrimSpace(tardioStr)) == "s"
-
 			req := protocolo.Requisicao{
-				TipoAcao:           "CANCELAR_RESERVA",
-				IDUsuario:          idPassageiro,
-				IDReserva:          idReserva,
-				CancelamentoTardio: tardio,
+				TipoAcao:  "CANCELAR_RESERVA",
+				IDUsuario: idPassageiro,
+				IDReserva: idReserva,
 			}
 			resp, err := enviarRequisicao(req)
 			if err != nil {
@@ -530,8 +539,50 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 
 		case "9":
 			exibirAuditoriaBlockchain(idPassageiro)
+
+		case "10":
+			fluxoOcorrencia(reader, idPassageiro)
+		case "11":
+			fluxoMigrarReputacao(reader, idPassageiro)
 		}
 	}
+}
+
+func fluxoOcorrencia(reader *bufio.Reader, autorID string) {
+	fmt.Println("1 - Registrar ausência após o horário de embarque")
+	fmt.Println("2 - Registrar denúncia sobre uma viagem concluída/cancelada")
+	eventoNum := lerTextoValido(reader, "Tipo: ")
+	evento := "AUSENCIA"
+	if eventoNum == "2" {
+		evento = "DENUNCIA"
+	} else if eventoNum != "1" {
+		fmt.Println("Opção inválida.")
+		return
+	}
+	idReserva := lerTextoValido(reader, "ID da reserva: ")
+	idAlvo := lerTextoValido(reader, "ID do usuário envolvido: ")
+	empresaAlvo := lerTextoValido(reader, "Empresa do usuário (empresa_a, empresa_b ou empresa_c): ")
+	resp, err := enviarRequisicao(protocolo.Requisicao{
+		TipoAcao: "REGISTRAR_OCORRENCIA", IDUsuario: autorID, IDReserva: idReserva,
+		IDAlvo: idAlvo, EmpresaAlvo: empresaAlvo, Evento: evento,
+	})
+	if err != nil {
+		fmt.Println("Erro de comunicação:", err)
+		return
+	}
+	fmt.Printf("\n[LEDGER] %s\n", resp.Mensagem)
+}
+
+func fluxoMigrarReputacao(reader *bufio.Reader, autorID string) {
+	fmt.Println("Cadastre-se na empresa de destino e informe os dados da nova conta.")
+	empresa := lerTextoValido(reader, "Empresa de destino: ")
+	usuario := lerTextoValido(reader, "ID da nova conta: ")
+	resp, err := enviarRequisicao(protocolo.Requisicao{TipoAcao: "MIGRAR_REPUTACAO", IDUsuario: autorID, EmpresaAlvo: empresa, IDAlvo: usuario})
+	if err != nil {
+		fmt.Println("Erro de comunicação:", err)
+		return
+	}
+	fmt.Printf("\n[LEDGER] %s\n", resp.Mensagem)
 }
 
 // ============================================================================
@@ -564,6 +615,7 @@ func exibirCarteira(idSolicitante, empresaAlvo, idAlvo string) {
 	fmt.Printf("Saldo Livre     : %.2f Tokens\n", dados["saldo_disponivel"])
 	fmt.Printf("Saldo em Escrow : %.2f Tokens\n", dados["saldo_bloqueado"])
 	fmt.Printf("Reputação Média : %.2f / 5.00 (%v avaliação(ões))\n", dados["media_reputacao"], dados["total_avaliacoes"])
+	fmt.Printf("Ocorrências públicas: %v\n", dados["ocorrencias"])
 	fmt.Println("========================================")
 }
 

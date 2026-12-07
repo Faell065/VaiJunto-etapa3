@@ -11,9 +11,9 @@ import (
 )
 
 // ExecutarReservaDistribuida centraliza o protocolo Two-Phase Commit (2PC).
-// É este método que proíbe vendas parciais no sistema. 
+// É este método que proíbe vendas parciais no sistema.
 // A Reserva só nasce se todos (100%) dos Participantes confirmarem a Fase 1.
-func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []dominio.ItemTransacao, trechos []dominio.Trecho, valorTotal float64) (dominio.TransacaoCoordenador, error) {
+func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []dominio.ItemTransacao, _ []dominio.Trecho, _ float64) (dominio.TransacaoCoordenador, error) {
 	if s.Configuracao == nil {
 		return dominio.TransacaoCoordenador{}, fmt.Errorf("configuração do servidor indisponível")
 	}
@@ -34,7 +34,7 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 
 	txID := fmt.Sprintf("tx_%s_%d", s.Configuracao.Empresa.ID, time.Now().UnixNano())
 	chave := txID
-	
+
 	// Grava status inicial para fins de log de falha e recuperação persistente
 	if err := s.Gerenciador.CriarTransacaoCoordenador(txID, chave, s.Configuracao.Empresa.ID, passageiroID, itens); err != nil {
 		return dominio.TransacaoCoordenador{}, err
@@ -85,7 +85,7 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 			s.abortarPreparados(txID, preparados, urls, cliente, motivo)
 			return s.estadoCoordenador(txID), fmt.Errorf("%s", motivo)
 		}
-		
+
 		// Envia a instrução /prepare para o Servidor parceiro
 		status, body, err := cliente.ChamarComRepeticao(http.MethodPost,
 			strings.TrimRight(url, "/")+"/api/v1/transacoes/"+txID+"/prepare",
@@ -105,10 +105,16 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 	}
 
 	_ = s.Gerenciador.SetEstadoCoordenador(txID, dominio.EstadoCoordenadorPreparedAll)
+	trechos, valorTotal, err := s.obterTrechosAutoritativos(itens, urls, cliente)
+	if err != nil {
+		motivo := "não foi possível validar os trechos e valores com seus nós de origem: " + err.Error()
+		s.abortarPreparados(txID, preparados, urls, cliente, motivo)
+		return s.estadoCoordenador(txID), fmt.Errorf("%s", motivo)
+	}
 	// ============================================
 	// BLOQUEIO FINANCEIRO NA BLOCKCHAIN (ESCROW)
 	// ============================================
-	if err := s.RegistrarEscrowReserva(txID, passageiroID, valorTotal); err != nil {
+	if err := s.RegistrarEscrowReserva(txID, passageiroID, valorTotal, trechos); err != nil {
 		motivo := "falha no bloqueio de tokens (escrow): " + err.Error()
 		s.abortarPreparados(txID, preparados, urls, cliente, motivo)
 		return s.estadoCoordenador(txID), fmt.Errorf("%s", motivo)
@@ -148,6 +154,52 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 		}
 	}
 	return s.estadoCoordenador(txID), nil
+}
+
+// obterTrechosAutoritativos ignora preço e identidade de motorista informados pelo cliente.
+func (s *Servidor) obterTrechosAutoritativos(itens []dominio.ItemTransacao, urls map[string]string, cliente *ClienteREST) ([]dominio.Trecho, float64, error) {
+	trechos := make([]dominio.Trecho, 0, len(itens))
+	var total float64
+	for _, item := range itens {
+		if item.Quantidade != 1 {
+			return nil, 0, fmt.Errorf("quantidade inválida no trecho %s", item.TrechoID)
+		}
+		var t dominio.Trecho
+		if item.EmpresaID == s.Configuracao.Empresa.ID {
+			local, existe := s.Gerenciador.ObterTrecho(item.TrechoID)
+			if !existe {
+				return nil, 0, fmt.Errorf("trecho local %s não encontrado", item.TrechoID)
+			}
+			t = *local
+		} else {
+			url, existe := urls[item.EmpresaID]
+			if !existe {
+				return nil, 0, fmt.Errorf("empresa %s não configurada", item.EmpresaID)
+			}
+			status, body, err := cliente.Chamar(http.MethodGet, strings.TrimRight(url, "/")+"/api/v1/trechos/"+item.TrechoID, "preco-"+item.TrechoID, nil)
+			if err != nil || status != http.StatusOK {
+				return nil, 0, fmt.Errorf("falha ao consultar trecho %s em %s", item.TrechoID, item.EmpresaID)
+			}
+			var remoto TrechoRest
+			if err := json.Unmarshal(body, &remoto); err != nil {
+				return nil, 0, fmt.Errorf("resposta inválida para trecho %s", item.TrechoID)
+			}
+			if remoto.EmpresaID != item.EmpresaID || remoto.TrechoID != item.TrechoID {
+				return nil, 0, fmt.Errorf("identidade do trecho %s não corresponde ao nó de origem", item.TrechoID)
+			}
+			t = dominio.Trecho{ID: remoto.TrechoID, EmpresaID: remoto.EmpresaID, RotaID: remoto.RotaID, MotoristaID: remoto.MotoristaID, Origem: remoto.Origem, Destino: remoto.Destino, Data: remoto.Data, HorarioSaida: remoto.HorarioSaida, HorarioChegada: remoto.HorarioChegada, Valor: remoto.Valor}
+		}
+		if t.EmpresaID != "" && t.EmpresaID != item.EmpresaID {
+			return nil, 0, fmt.Errorf("trecho %s pertence a outra empresa", item.TrechoID)
+		}
+		if t.Valor < 0 || (t.Valor > 0 && t.MotoristaID == "") {
+			return nil, 0, fmt.Errorf("preço ou motorista inválido no trecho %s", item.TrechoID)
+		}
+		t.ID, t.EmpresaID = item.TrechoID, item.EmpresaID
+		trechos = append(trechos, t)
+		total += t.Valor
+	}
+	return trechos, total, nil
 }
 
 // abortarPreparados dispara chamadas /abort se QUALQUER nó quebrar na Fase 1.

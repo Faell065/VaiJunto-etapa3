@@ -1,19 +1,23 @@
 {
+  "chave_privada_env": "VAIJUNTO_CHAVE_PRIVADA_c",
+  "diretorio_dados": "../../dados_empresas/empresa_c",
   "empresa": {
+    "chave_publica": "f5c70e26f6a669107ca4185c12f07e4214e0e2c028cd87b4a88104efe54ddc3c",
     "id": "empresa_c",
     "nome": "Empresa C",
     "url": "http://empresa_c:8081"
   },
-  "endereco_tcp": "0.0.0.0:8080",
   "endereco_http": "0.0.0.0:8081",
-  "diretorio_dados": "../../dados_empresas/empresa_c",
+  "endereco_tcp": "0.0.0.0:8080",
   "pares": [
     {
+      "chave_publica": "15922a1906e7fe518c426f1858ffa8f5f81882d32381413f2d6b73000f1b42cd",
       "id": "empresa_a",
       "nome": "VaiJunto",
       "url": "http://empresa_a:8081"
     },
     {
+      "chave_publica": "cfcae3956276c709c0002c19bfe27f8cf4babeb0a3820e1c5d6c6750c69bdb7e",
       "id": "empresa_b",
       "nome": "Empresa B",
       "url": "http://empresa_b:8081"

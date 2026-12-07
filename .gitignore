@@ -1,2 +1,3 @@
 dados_empresas/
 bin/
+.env.local

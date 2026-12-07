@@ -2,6 +2,8 @@ package servidor
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -10,20 +12,60 @@ import (
 	"sync"
 	"time"
 
+	"projeto_redes/blockchain"
 	"projeto_redes/configuracao"
 	"projeto_redes/dominio"
 	"projeto_redes/protocolo"
-	"projeto_redes/blockchain"
 )
 
 type Servidor struct {
-	Gerenciador  *dominio.GerenciadorDeRotas
-	Configuracao *configuracao.Configuracao
-	Consenso     *blockchain.GerenciadorConsenso
+	Gerenciador       *dominio.GerenciadorDeRotas
+	Configuracao      *configuracao.Configuracao
+	Consenso          *blockchain.GerenciadorConsenso
+	erroInicializacao error
 
 	muConsenso sync.Mutex
-	muLamport sync.Mutex
-	Lamport   uint64 // Relógio Lógico para marcação temporal distribuída e eventual ordenação causal
+	muLamport  sync.Mutex
+	Lamport    uint64 // Relógio Lógico para marcação temporal distribuída e eventual ordenação causal
+	muSessoes  sync.Mutex
+	sessoes    map[string]sessaoUsuario
+}
+
+type sessaoUsuario struct {
+	UsuarioID string
+	ExpiraEm  time.Time
+}
+
+func (s *Servidor) criarSessao(usuarioID string) (string, error) {
+	segredo := make([]byte, 32)
+	if _, err := rand.Read(segredo); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(segredo)
+	s.muSessoes.Lock()
+	defer s.muSessoes.Unlock()
+	if s.sessoes == nil {
+		s.sessoes = make(map[string]sessaoUsuario)
+	}
+	s.sessoes[token] = sessaoUsuario{UsuarioID: usuarioID, ExpiraEm: time.Now().Add(8 * time.Hour)}
+	return token, nil
+}
+
+func (s *Servidor) sessaoValida(token, usuarioID string) bool {
+	s.muSessoes.Lock()
+	defer s.muSessoes.Unlock()
+	sessao, ok := s.sessoes[token]
+	if ok && time.Now().Before(sessao.ExpiraEm) && sessao.UsuarioID == usuarioID {
+		return true
+	}
+	if ok {
+		delete(s.sessoes, token)
+	}
+	return false
+}
+
+func requerSessao(tipoAcao string) bool {
+	return tipoAcao != "LOGIN" && tipoAcao != "CADASTRAR_USUARIO" && tipoAcao != "BUSCAR_ITINERARIO"
 }
 
 func NovoServidor() *Servidor {
@@ -69,6 +111,10 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 		return
 	}
 	fmt.Printf("[REDE] Ação recebida: %s do usuário: %s\n", req.TipoAcao, req.IDUsuario)
+	if requerSessao(req.TipoAcao) && !s.sessaoValida(req.TokenSessao, req.IDUsuario) {
+		s.enviarResposta(conn, protocolo.Resposta{Sucesso: false, Mensagem: "Sessão inválida ou expirada; faça login novamente."})
+		return
+	}
 
 	var resp protocolo.Resposta
 
@@ -91,9 +137,15 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 		if !valido {
 			resp = protocolo.Resposta{Sucesso: false, Mensagem: "ID, senha incorretos ou tipo de conta incompatível."}
 		} else {
+			token, err := s.criarSessao(req.IDUsuario)
+			if err != nil {
+				resp = protocolo.Resposta{Sucesso: false, Mensagem: "Não foi possível criar sessão segura."}
+				break
+			}
 			resp = protocolo.Resposta{
-				Sucesso:  true,
-				Mensagem: fmt.Sprintf("Login realizado com sucesso! Bem-vindo, %s.", usuario.Nome),
+				Sucesso:   true,
+				Mensagem:  fmt.Sprintf("Login realizado com sucesso! Bem-vindo, %s.", usuario.Nome),
+				DadosJSON: token,
 			}
 		}
 
@@ -234,7 +286,8 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 	case "CANCELAR_RESERVA":
 		if s.Configuracao != nil {
 			if resCancelada, okRes := s.Gerenciador.ObterReserva(req.IDReserva); okRes && resCancelada.PassageiroID == req.IDUsuario {
-				if errBc := s.ProcessarCancelamentoNaBlockchain(resCancelada, false, req.CancelamentoTardio); errBc != nil {
+				// O cliente não escolhe se o cancelamento é tardio; o servidor calcula pelo horário da viagem.
+				if errBc := s.ProcessarCancelamentoNaBlockchain(resCancelada, false, false); errBc != nil {
 					resp = protocolo.Resposta{Sucesso: false, Mensagem: "Erro ao processar cancelamento na blockchain: " + errBc.Error()}
 					break
 				}
@@ -291,7 +344,7 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 				DadosJSON: fmt.Sprintf("%v", idsGerados),
 			}
 		}
-	
+
 	// Cases para o 3° Problema
 	case "RECARREGAR_TOKENS":
 		bloco, err := s.RecarregarTokensPassageiro(req.IDUsuario, req.Valor)
@@ -329,6 +382,22 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 			}
 		}
 
+	case "REGISTRAR_OCORRENCIA":
+		bloco, err := s.RegistrarOcorrenciaNaBlockchain(req.IDUsuario, req.EmpresaAlvo, req.IDAlvo, req.IDReserva, req.Evento)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+		} else {
+			resp = protocolo.Resposta{Sucesso: true, Mensagem: "Ocorrência registrada de forma permanente no ledger.", DadosJSON: bloco.HashAtual}
+		}
+
+	case "MIGRAR_REPUTACAO":
+		bloco, err := s.MigrarReputacaoNaBlockchain(req.IDUsuario, req.EmpresaAlvo, req.IDAlvo)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+		} else {
+			resp = protocolo.Resposta{Sucesso: true, Mensagem: "Identidade vinculada; a reputação pública seguirá a nova chave.", DadosJSON: bloco.HashAtual}
+		}
+
 	case "CONSULTAR_CARTEIRA":
 		if s.Consenso == nil {
 			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Blockchain não inicializada."}
@@ -337,6 +406,11 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 		alvoID := req.IDUsuario
 		if req.IDAlvo != "" {
 			alvoID = req.IDAlvo
+		}
+		s.SincronizarBlockchain()
+		if err := blockchain.ValidarCadeiaCompleta(s.Consenso.Cadeia.ObterTodosBlocos(), s.Consenso.ChavesEmpresas, s.Consenso.QuorumMinimo); err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Cadeia não íntegra; consulta de saldo bloqueada: " + err.Error()}
+			break
 		}
 		pubAlvo, err := s.obterChavePublicaUsuario(req.EmpresaAlvo, alvoID)
 		if err != nil {
@@ -355,6 +429,7 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 			"saldo_bloqueado":  conta.SaldoBloqueado,
 			"media_reputacao":  conta.MediaReputacao(),
 			"total_avaliacoes": conta.TotalAvaliacoes,
+			"ocorrencias":      conta.Ocorrencias,
 		})
 		resp = protocolo.Resposta{
 			Sucesso:   true,
@@ -369,6 +444,10 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 		}
 		s.SincronizarBlockchain()
 		blocos := s.Consenso.Cadeia.ObterTodosBlocos()
+		if err := blockchain.ValidarCadeiaCompleta(blocos, s.Consenso.ChavesEmpresas, s.Consenso.QuorumMinimo); err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Auditoria falhou; cadeia inválida: " + err.Error()}
+			break
+		}
 		dados, _ := json.Marshal(blocos)
 		resp = protocolo.Resposta{
 			Sucesso:   true,

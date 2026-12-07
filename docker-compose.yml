@@ -1,23 +1,53 @@
 services:
-  servidor_caronas:
+  empresa_a:
     build:
       context: .
       dockerfile: Dockerfile.servidor
     command: ["/app/servidor_exe", "-config", "config/docker/empresa_a.json"]
-    container_name: servidor_caronas_container_a
+    environment:
+      VAIJUNTO_CHAVE_PRIVADA_A: ${VAIJUNTO_CHAVE_PRIVADA_A:?Execute go run ./cmd/gerar_chaves e use --env-file .env.local}
     ports:
-      - "8080:8080" #PORTA_DO_HOST:PORTA_DO_CONTAINER
+      - "8080:8080"
       - "8081:8081"
     volumes:
-      # Modificado: Agora aponta para uma subpasta, sem sobrescrever o binário em /app
       - ./dados_empresas/empresa_a:/app/dados_empresas/empresa_a
     restart: unless-stopped
 
-cliente_caronas:
+  empresa_b:
     build:
       context: .
       dockerfile: Dockerfile.servidor
-    entrypoint: ["/app/cliente_exe"]
+    command: ["/app/servidor_exe", "-config", "config/docker/empresa_b.json"]
+    environment:
+      VAIJUNTO_CHAVE_PRIVADA_B: ${VAIJUNTO_CHAVE_PRIVADA_B:?Execute go run ./cmd/gerar_chaves e use --env-file .env.local}
+    ports:
+      - "8090:8080"
+      - "8091:8081"
+    volumes:
+      - ./dados_empresas/empresa_b:/app/dados_empresas/empresa_b
+    restart: unless-stopped
+
+  empresa_c:
+    build:
+      context: .
+      dockerfile: Dockerfile.servidor
+    command: ["/app/servidor_exe", "-config", "config/docker/empresa_c.json"]
+    environment:
+      VAIJUNTO_CHAVE_PRIVADA_C: ${VAIJUNTO_CHAVE_PRIVADA_C:?Execute go run ./cmd/gerar_chaves e use --env-file .env.local}
+    ports:
+      - "8100:8080"
+      - "8101:8081"
+    volumes:
+      - ./dados_empresas/empresa_c:/app/dados_empresas/empresa_c
+    restart: unless-stopped
+
+  cliente:
+    build:
+      context: .
+      dockerfile: Dockerfile.servidor
+    entrypoint: ["/app/cliente_exe", "empresa_a:8080"]
     profiles: ["cli"]
+    depends_on:
+      - empresa_a
     stdin_open: true
     tty: true

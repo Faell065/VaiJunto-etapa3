@@ -67,7 +67,7 @@ func TestFluxoFinanceiroEscrowSplitEGastoDuplo(t *testing.T) {
 	quorum := 2
 
 	pubPass, privPass, _ := GerarParDeChaves()
-	pubMot1, _, _ := GerarParDeChaves()
+	pubMot1, privMot1, _ := GerarParDeChaves()
 	pubMot2, _, _ := GerarParDeChaves()
 
 	// 2. Bloco 1: Passageiro deposita 100 tokens (Recarga)
@@ -88,13 +88,15 @@ func TestFluxoFinanceiroEscrowSplitEGastoDuplo(t *testing.T) {
 
 	// 3. Bloco 2: Passageiro reserva itinerário multi-empresa de 60 tokens (Escrow)
 	txReserva := Transacao{
-		ID:           "tx_res_1",
-		Tipo:         TxReservaEscrow,
-		Timestamp:    time.Now().Unix(),
-		Remetente:    pubPass,
-		Destinatario: pubEmpA,
-		Valor:        60.0,
-		ReferenciaID: "itin_001",
+		ID:                "tx_res_1",
+		Tipo:              TxReservaEscrow,
+		Timestamp:         time.Now().Unix(),
+		Remetente:         pubPass,
+		Destinatario:      pubEmpA,
+		Valor:             60.0,
+		ReferenciaID:      "itin_001",
+		Participantes:     []string{pubPass, pubMot1, pubMot2},
+		PartidasMotorista: map[string]int64{pubMot1: time.Now().Add(time.Hour).Unix(), pubMot2: time.Now().Add(time.Hour).Unix()},
 	}
 	_ = AssinarTransacao(&txReserva, privPass)
 
@@ -110,13 +112,15 @@ func TestFluxoFinanceiroEscrowSplitEGastoDuplo(t *testing.T) {
 
 	// 4. Teste de Gasto Duplo: Passageiro tenta reservar outra carona de 50 tokens tendo só 40 livres
 	txGastoDuplo := Transacao{
-		ID:           "tx_res_fraude",
-		Tipo:         TxReservaEscrow,
-		Timestamp:    time.Now().Unix(),
-		Remetente:    pubPass,
-		Destinatario: pubEmpB,
-		Valor:        50.0,
-		ReferenciaID: "itin_002",
+		ID:                "tx_res_fraude",
+		Tipo:              TxReservaEscrow,
+		Timestamp:         time.Now().Unix(),
+		Remetente:         pubPass,
+		Destinatario:      pubEmpB,
+		Valor:             50.0,
+		ReferenciaID:      "itin_002",
+		Participantes:     []string{pubPass, pubMot1},
+		PartidasMotorista: map[string]int64{pubMot1: time.Now().Add(time.Hour).Unix()},
 	}
 	_ = AssinarTransacao(&txGastoDuplo, privPass)
 
@@ -159,6 +163,21 @@ func TestFluxoFinanceiroEscrowSplitEGastoDuplo(t *testing.T) {
 	}
 	if contaMot2.SaldoDisponivel != 25.0 {
 		t.Fatalf("conta do motorista 2 incorreta: %+v", contaMot2)
+	}
+
+	// A reputação acompanha a identidade quando o usuário migra para outra empresa.
+	pubMot1Nova, _, _ := GerarParDeChaves()
+	txMigracao := Transacao{ID: "tx_migracao_motorista", Tipo: TxMigracaoIdentidade, Timestamp: time.Now().Unix(), Remetente: pubMot1, Destinatario: pubMot1Nova, ReferenciaID: "migracao-mot1"}
+	if err := AssinarTransacao(&txMigracao, privMot1); err != nil {
+		t.Fatal(err)
+	}
+	bloco4 := criarBlocoAssinado(t, bc, "empresa_a", []Transacao{txMigracao}, validadoresOnline)
+	if err := bc.AdicionarBloco(bloco4, chavesPublicasEmpresas, quorum); err != nil {
+		t.Fatalf("falha ao registrar migração: %v", err)
+	}
+	contaMigrada, err := bc.ConsultarContaUsuario(pubMot1Nova)
+	if err != nil || contaMigrada.MediaReputacao() != 4.0 || contaMigrada.TotalAvaliacoes != 1 {
+		t.Fatalf("reputação não acompanhou a nova identidade: %+v err=%v", contaMigrada, err)
 	}
 }
 

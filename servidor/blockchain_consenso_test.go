@@ -21,15 +21,15 @@ func TestConsensoDistribuidoQuorumESincronizacaoHTTP(t *testing.T) {
 
 	// Cria configurações base (URLs serão preenchidas após subir os httptest servers)
 	cfgA := configuracao.Configuracao{
-		Empresa: configuracao.Empresa{ID: "empresa_a", Nome: "A", ChavePublica: pubA},
+		Empresa:      configuracao.Empresa{ID: "empresa_a", Nome: "A", ChavePublica: pubA},
 		ChavePrivada: privA, DiretorioDados: dirA,
 	}
 	cfgB := configuracao.Configuracao{
-		Empresa: configuracao.Empresa{ID: "empresa_b", Nome: "B", ChavePublica: pubB},
+		Empresa:      configuracao.Empresa{ID: "empresa_b", Nome: "B", ChavePublica: pubB},
 		ChavePrivada: privB, DiretorioDados: dirB,
 	}
 	cfgC := configuracao.Configuracao{
-		Empresa: configuracao.Empresa{ID: "empresa_c", Nome: "C", ChavePublica: pubC},
+		Empresa:      configuracao.Empresa{ID: "empresa_c", Nome: "C", ChavePublica: pubC},
 		ChavePrivada: privC, DiretorioDados: dirC,
 	}
 

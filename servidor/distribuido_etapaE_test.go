@@ -12,7 +12,7 @@ import (
 	"projeto_redes/dominio"
 )
 
-// O "Teste de Estresse de Venda Duplicada". B e C mandam a Fase 1 ao mesmo instante 
+// O "Teste de Estresse de Venda Duplicada". B e C mandam a Fase 1 ao mesmo instante
 // disputando a única (1) vaga física na empresa A. A engine Mutex garante a rejeição do 2º Coordenador.
 func TestDisputaUltimaVagaEntreDoisCoordenadores(t *testing.T) {
 	ownerConfig := configuracao.Configuracao{

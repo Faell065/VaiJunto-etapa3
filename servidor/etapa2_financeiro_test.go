@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func montarConsorcioTeste(t *testing.T) (*Servidor, *Servidor, *Servidor, func()) {
+func montarConsorcioTeste(t *testing.T) (*Servidor, *Servidor, *Servidor, func(), func()) {
 	t.Helper()
 	pubA, privA, _ := blockchain.GerarParDeChaves()
 	pubB, privB, _ := blockchain.GerarParDeChaves()
@@ -48,11 +48,11 @@ func montarConsorcioTeste(t *testing.T) (*Servidor, *Servidor, *Servidor, func()
 		hB.Close()
 		hC.Close()
 	}
-	return sA, sB, sC, fechar
+	return sA, sB, sC, fechar, func() { hC.Close() }
 }
 
 func TestEtapa2_ReservaEscrowSplitConclusaoEAvaliacao(t *testing.T) {
-	sA, sB, sC, fechar := montarConsorcioTeste(t)
+	sA, sB, sC, fechar, _ := montarConsorcioTeste(t)
 	defer fechar()
 
 	// 1. Cadastra Passageiro em A, Motorista 1 em B e Motorista 2 em C
@@ -127,10 +127,26 @@ func TestEtapa2_ReservaEscrowSplitConclusaoEAvaliacao(t *testing.T) {
 	if contaMotC.SaldoDisponivel != 45.0 {
 		t.Fatalf("auditoria em C falhou para Motorista C: %+v", contaMotC)
 	}
+
+	// O usuário pode mudar de empresa sem perder a reputação pública da chave antiga.
+	idNovo, err := sC.Gerenciador.CadastrarUsuario("Carlos novo", "123", "motorista")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sB.SincronizarBlockchain()
+	if _, err := sB.MigrarReputacaoNaBlockchain(idMotB, "empresa_c", idNovo); err != nil {
+		t.Fatalf("falha ao vincular a nova identidade: %v", err)
+	}
+	sC.SincronizarBlockchain()
+	uNovo, _ := sC.Gerenciador.ObterUsuario(idNovo)
+	contaNova, err := sC.Consenso.Cadeia.ConsultarContaUsuario(uNovo.ChavePublica)
+	if err != nil || contaNova.MediaReputacao() != 5.0 || contaNova.TotalAvaliacoes != 1 {
+		t.Fatalf("reputação não migrou com o usuário: %+v err=%v", contaNova, err)
+	}
 }
 
 func TestEtapa2_CancelamentoTardioRetemMultaNaRede(t *testing.T) {
-	sA, sB, _, fechar := montarConsorcioTeste(t)
+	sA, sB, _, fechar, _ := montarConsorcioTeste(t)
 	defer fechar()
 
 	idPass, _ := sA.Gerenciador.CadastrarUsuario("Lucas", "123", "passageiro")
@@ -166,5 +182,23 @@ func TestEtapa2_CancelamentoTardioRetemMultaNaRede(t *testing.T) {
 	}
 	if contaMotB.SaldoDisponivel != 20.0 {
 		t.Fatalf("motorista deveria receber 20.0 de multa, recebeu %.2f", contaMotB.SaldoDisponivel)
+	}
+}
+
+func TestConsensoContinuaComUmNoIndisponivel(t *testing.T) {
+	sA, _, _, fechar, pararC := montarConsorcioTeste(t)
+	defer fechar()
+	pararC()
+
+	idPassageiro, err := sA.Gerenciador.CadastrarUsuario("Teste", "123", "passageiro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bloco, err := sA.RecarregarTokensPassageiro(idPassageiro, 25)
+	if err != nil {
+		t.Fatalf("a maioria online deveria confirmar a recarga: %v", err)
+	}
+	if bloco.Indice != 1 || len(bloco.AssinaturasValidadores) < 2 {
+		t.Fatalf("bloco sem maioria de assinaturas: %+v", bloco)
 	}
 }

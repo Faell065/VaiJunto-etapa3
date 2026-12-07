@@ -25,7 +25,7 @@ type RespostaBuscaDistribuida struct {
 
 // BuscarDistribuido compõe o Grafo Centralizado Descentralizado:
 // A empresa "A" aciona "B" e "C" (os Pares) via API REST para recolher todos os trechos
-// em um "catalogo" temporário. Em seguida roda um DFS (Busca em Profundidade) local 
+// em um "catalogo" temporário. Em seguida roda um DFS (Busca em Profundidade) local
 // unindo os fragmentos e traçando o caminho multi-empresa.
 func (s *Servidor) BuscarDistribuido(origem, destino, data string) RespostaBuscaDistribuida {
 	if s.Configuracao == nil {
@@ -35,7 +35,7 @@ func (s *Servidor) BuscarDistribuido(origem, destino, data string) RespostaBusca
 	cliente := NovoClienteREST(s.Configuracao.Empresa.ID, s.Configuracao.ChaveHMAC, 1500*time.Millisecond)
 
 	catalogo := make([]TrechoRest, 0)
-	
+
 	// Passo 1: Insere as rotas avulsas locais da própria Empresa no catálogo
 	// Correção: Pega todos os trechos da data (inclusive os que não chegam no destino final sozinhos)
 	for _, t := range s.Gerenciador.Trechos {
@@ -68,7 +68,7 @@ func (s *Servidor) BuscarDistribuido(origem, destino, data string) RespostaBusca
 
 	visitados := make(map[string]bool)
 	var dfs func(string, []TrechoRest, float64, int)
-	
+
 	// Passo 3: Executa DFS misturando peças recebidas de A, B e C.
 	dfs = func(cidade string, caminho []TrechoRest, valor float64, minimo int) {
 		if cidade == destino && len(caminho) > 0 {

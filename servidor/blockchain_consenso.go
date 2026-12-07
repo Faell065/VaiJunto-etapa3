@@ -28,31 +28,34 @@ func (s *Servidor) InicializarBlockchain() error {
 	if s.Configuracao == nil {
 		return fmt.Errorf("configuração ausente")
 	}
+	if len(s.Configuracao.Pares) < 2 {
+		return fmt.Errorf("consórcio exige ao menos três nós configurados")
+	}
 	caminhoLedger := filepath.Join(s.Configuracao.DiretorioDados, "ledger.json")
 	bc, err := blockchain.NovaBlockchain(caminhoLedger)
 	if err != nil {
 		return err
 	}
 
-	// Se não houver chave configurada no JSON (ex: testes antigos), gera uma em memória
 	priv := s.Configuracao.ChavePrivada
 	pub := s.Configuracao.Empresa.ChavePublica
-	if priv == "" || pub == "" {
-		pub, priv, _ = blockchain.GerarParDeChaves()
-		s.Configuracao.ChavePrivada = priv
-		s.Configuracao.Empresa.ChavePublica = pub
+	pubDerivada, err := blockchain.ChavePublicaDaPrivada(priv)
+	if err != nil || pub == "" || pubDerivada != pub {
+		return fmt.Errorf("chaves estáveis da empresa ausentes ou incompatíveis")
 	}
 
 	chaves := make(map[string]string)
 	chaves[s.Configuracao.Empresa.ID] = pub
 	for _, par := range s.Configuracao.Pares {
-		if par.ChavePublica != "" {
-			chaves[par.ID] = par.ChavePublica
+		if par.ChavePublica == "" || par.ID == s.Configuracao.Empresa.ID {
+			return fmt.Errorf("chave pública Ed25519 ausente para o nó %s", par.ID)
 		}
+		chaves[par.ID] = par.ChavePublica
 	}
 
 	totalNos := len(chaves)
 	quorum := (totalNos / 2) + 1
+	bc.DefinirEmissoresAutorizados(chaves)
 
 	s.Consenso = &blockchain.GerenciadorConsenso{
 		EmpresaID:      s.Configuracao.Empresa.ID,
@@ -69,6 +72,9 @@ func (s *Servidor) InicializarBlockchain() error {
 func (s *Servidor) ProporBlocoConsorcio(transacoes []blockchain.Transacao) (blockchain.Bloco, error) {
 	if s.Consenso == nil {
 		return blockchain.Bloco{}, fmt.Errorf("blockchain não inicializada")
+	}
+	if err := blockchain.ValidarCadeiaCompleta(s.Consenso.Cadeia.ObterTodosBlocos(), s.Consenso.ChavesEmpresas, s.Consenso.QuorumMinimo); err != nil {
+		return blockchain.Bloco{}, fmt.Errorf("cadeia local não íntegra: %w", err)
 	}
 
 	s.muConsenso.Lock()

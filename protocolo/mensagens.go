@@ -9,6 +9,7 @@ type Requisicao struct {
 	IDUsuario          string                 `json:"id_usuario"`
 	Nome               string                 `json:"nome,omitempty"`
 	Senha              string                 `json:"senha,omitempty"`
+	TokenSessao        string                 `json:"token_sessao,omitempty"`
 	Tipo               string                 `json:"tipo,omitempty"`
 	Origem             string                 `json:"origem,omitempty"`
 	Destino            string                 `json:"destino,omitempty"`
@@ -27,6 +28,7 @@ type Requisicao struct {
 	Nota               int                    `json:"nota,omitempty"`
 	IDAlvo             string                 `json:"id_alvo,omitempty"`
 	EmpresaAlvo        string                 `json:"empresa_alvo,omitempty"`
+	Evento             string                 `json:"evento,omitempty"`
 	CancelamentoTardio bool                   `json:"cancelamento_tardio,omitempty"`
 }
 

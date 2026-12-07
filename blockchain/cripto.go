@@ -18,6 +18,22 @@ func GerarParDeChaves() (string, string, error) {
 	return hex.EncodeToString(pub), hex.EncodeToString(priv), nil
 }
 
+// ChavePublicaDaPrivada deriva a chave pública Ed25519 correspondente a uma chave privada hexadecimal.
+func ChavePublicaDaPrivada(chavePrivadaHex string) (string, error) {
+	privBytes, err := hex.DecodeString(chavePrivadaHex)
+	if err != nil || len(privBytes) != ed25519.PrivateKeySize {
+		return "", fmt.Errorf("chave privada inválida")
+	}
+	pub := ed25519.PrivateKey(privBytes).Public().(ed25519.PublicKey)
+	return hex.EncodeToString(pub), nil
+}
+
+// ChavePublicaValida confirma que o texto é uma chave pública Ed25519 hexadecimal.
+func ChavePublicaValida(chavePublicaHex string) bool {
+	pubBytes, err := hex.DecodeString(chavePublicaHex)
+	return err == nil && len(pubBytes) == ed25519.PublicKeySize
+}
+
 // CalcularHashSHA256 gera o resumo hexadecimal de 64 caracteres de qualquer slice de bytes.
 func CalcularHashSHA256(dados []byte) string {
 	hash := sha256.Sum256(dados)

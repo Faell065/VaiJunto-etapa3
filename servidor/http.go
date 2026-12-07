@@ -65,14 +65,17 @@ func NovoServidorConfigurado(c configuracao.Configuracao) *Servidor {
 		Gerenciador:  dominio.NovoGerenciadorComDiretorio(c.DiretorioDados),
 		Configuracao: &c,
 	}
-	_ = servidor.InicializarBlockchain()
+	if err := servidor.InicializarBlockchain(); err != nil {
+		servidor.erroInicializacao = err
+		return servidor
+	}
 	for _, tx := range servidor.Gerenciador.TransacoesQuePrecisamRecuperacao() {
 		fmt.Printf("[RECUPERAÇÃO] Transação local aguarda decisão: %s estado=%s\n", tx.ID, tx.Estado)
 	}
 	for _, tx := range servidor.Gerenciador.TransacoesCoordenadorasParaRetomar() {
 		fmt.Printf("[RECUPERAÇÃO] Transação coordenadora deve ser retomada: %s estado=%s\n", tx.ID, tx.Estado)
 	}
-	
+
 	// Goroutine de Recuperação de Estado pós-crash
 	go servidor.RecuperarTransacoes()
 	go servidor.SincronizarBlockchain()
@@ -204,9 +207,9 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 		// Adiciona também trechos avulsos daquela data, ignorando os que já formaram itinerários
 		for _, t := range g.Trechos {
 			if trechosAdicionados[t.ID] {
-				continue 
+				continue
 			}
-			
+
 			livres := t.AssentosTotais - t.AssentosOcupados - t.AssentosPreparados
 			if t.Data == req.Data && livres > 0 {
 				tRest := trechoRest(e, *t)
@@ -379,7 +382,6 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 		}
 	})
 
-
 	// Endpoints da Blockchain de Consórcio (Consenso e Auditoria)
 	mux.HandleFunc("/api/v1/blocos/cadeia", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -391,7 +393,10 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 			return
 		}
 		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
-		_ = srv.InicializarBlockchain()
+		if err := srv.InicializarBlockchain(); err != nil {
+			escreverJSON(w, http.StatusServiceUnavailable, RespostaErroRest{Erro: "consenso sem chaves estáveis configuradas"})
+			return
+		}
 		escreverJSON(w, http.StatusOK, srv.Consenso.Cadeia.ObterTodosBlocos())
 	})
 
@@ -411,12 +416,21 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 		}
 
 		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
-		_ = srv.InicializarBlockchain()
+		if err := srv.InicializarBlockchain(); err != nil {
+			escreverJSON(w, http.StatusServiceUnavailable, RespostaErroRest{Erro: "consenso sem chaves estáveis configuradas"})
+			return
+		}
 
 		// 1. Verifica hash e assinaturas das transações do bloco proposto
 		hashCalc, err := blockchain.CalcularHashBloco(req.Bloco)
 		if err != nil || hashCalc != req.Bloco.HashAtual {
 			escreverJSON(w, http.StatusOK, RespostaVotoBloco{Aprovado: false, EmpresaID: e.ID, Motivo: "hash do bloco inválido"})
+			return
+		}
+		pubProponente, proponenteConhecido := srv.Consenso.ChavesEmpresas[req.Bloco.ProponenteID]
+		assinaturaProponente := req.Bloco.AssinaturasValidadores[req.Bloco.ProponenteID]
+		if !proponenteConhecido || !blockchain.VerificarAssinaturaBloco(req.Bloco.HashAtual, pubProponente, assinaturaProponente) {
+			escreverJSON(w, http.StatusOK, RespostaVotoBloco{Aprovado: false, EmpresaID: e.ID, Motivo: "assinatura do proponente inválida"})
 			return
 		}
 		ultimo := srv.Consenso.Cadeia.ObterUltimoBloco()
@@ -457,7 +471,10 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 			return
 		}
 		srv := &Servidor{Gerenciador: g, Configuracao: &configuracoes[0]}
-		_ = srv.InicializarBlockchain()
+		if err := srv.InicializarBlockchain(); err != nil {
+			escreverJSON(w, http.StatusServiceUnavailable, RespostaErroRest{Erro: "consenso sem chaves estáveis configuradas"})
+			return
+		}
 
 		if err := srv.Consenso.Cadeia.AdicionarBloco(bloco, srv.Consenso.ChavesEmpresas, srv.Consenso.QuorumMinimo); err != nil {
 			escreverJSON(w, http.StatusConflict, RespostaErroRest{Erro: err.Error()})
@@ -493,9 +510,15 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 	return mux
 }
 
-// Executar faz o Bind nas portas com goroutines independentes. 
+// Executar faz o Bind nas portas com goroutines independentes.
 // Uma escuta tráfego REST (Servidor<->Servidor) e a outra escuta chamadas TCP (CLI->Servidor)
 func (s *Servidor) Executar(c configuracao.Configuracao) error {
+	if s.erroInicializacao != nil {
+		return fmt.Errorf("inicializar blockchain: %w", s.erroInicializacao)
+	}
+	if s.Consenso == nil {
+		return fmt.Errorf("blockchain não inicializada; confira as chaves Ed25519 e as chaves públicas dos pares")
+	}
 	if err := c.Validar(); err != nil {
 		return err
 	}

@@ -43,10 +43,10 @@ func (c *ClienteREST) Chamar(methodo, url, idempotencyKey string, corpo interfac
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-VaiJunto-Empresa-ID", c.EmpresaID)
 	request.Header.Set("X-VaiJunto-Idempotency-Key", idempotencyKey) // Impede commits duplicados
-	
+
 	timestamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 	request.Header.Set("X-VaiJunto-Timestamp", timestamp)
-	
+
 	// Adiciona segurança assinando os dados vitais via SHA256 HMAC (Autenticação Forte)
 	if c.ChaveHMAC != "" {
 		assinatura := AssinarCorpo(c.ChaveHMAC, methodo, request.URL.RequestURI(), timestamp, c.EmpresaID, idempotencyKey, string(payload))

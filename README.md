@@ -1,76 +1,74 @@
-# VaiJunto — Consórcio Distribuído de Caronas
+# VaiJunto — Problema 3: ledger distribuído
 
-Sistema acadêmico de caronas desenvolvido em Go para o Problema 2 da disciplina TEC502. O projeto mantém uma instância independente para cada empresa e permite que passageiros reservem itinerários combinando caronas publicadas em diferentes servidores.
+Sistema acadêmico em Go para um consórcio de empresas de caronas. Cada empresa mantém seu próprio servidor, seus usuários e seus dados locais. O ledger de créditos e reputação é replicado e validado pelos nós do consórcio, sem banco central compartilhado.
 
-O sistema anterior, centralizado e desenvolvido no PBL 1, está documentado em [`PBL1.md`](PBL1.md).
+## O que o sistema demonstra
 
-## Funcionalidades
+- Três empresas com identidades Ed25519 estáveis e quórum de maioria para confirmar blocos.
+- Tokens emitidos por empresas cadastradas no consórcio; cada transação tem assinatura verificável.
+- Escrow associado à identidade do passageiro e ao ID da reserva, com prevenção de gasto duplo e replay.
+- Reserva distribuída: os créditos são bloqueados antes do commit das vagas.
+- Conclusão da viagem: os pagamentos dos trechos são liberados juntos em um bloco.
+- Cancelamento calculado pelo servidor com base na hora de partida; cancelamento tardio devolve 80%, retém 20% para os motoristas e registra ocorrência.
+- Avaliação limitada a participantes de uma viagem concluída, pública, imutável e vinculada às chaves dos usuários.
+- Ausências verificadas contra os horários de partida registrados no escrow; ocorrências e denúncias ficam no ledger e não dependem da base local da empresa do autor.
+- Migração de reputação por transação assinada pela identidade antiga, mantendo o histórico ao trocar de empresa.
+- Consulta de carteira e auditoria da cadeia completa por qualquer usuário autenticado.
+- Sessões aleatórias com validade de 8 horas; ações não aceitam apenas um ID de usuário fornecido pelo cliente.
+- Cada nó mantém sua cópia local do ledger; blocos e transações são verificados por hash e assinatura.
 
-- Três ou mais empresas configuráveis por arquivos JSON.
-- Cada empresa mantém seus próprios usuários, caronas, reservas e dados persistentes.
-- Clientes motorista e passageiro continuam acessando exclusivamente sua empresa por TCP.
-- Comunicação entre servidores por API REST.
-- Busca de itinerários locais e compostos por diferentes empresas.
-- Recursos identificados pelo par `empresa_id/trecho_id`.
-- Holds temporários persistidos durante transações distribuídas.
-- Máquinas de estados locais para `PREPARE`, `COMMIT`, `ABORT` e `CANCELAR`.
-- Repetição segura de mensagens já processadas pelo mesmo `tx_id`.
-- HMAC opcional entre servidores configurado por chave compartilhada.
-- Persistência em JSON e recuperação básica após reinício.
-- Docker Compose para emulação local das três empresas.
+## Requisitos
 
-## Arquitetura
+- Go 1.27 ou versão compatível com `go.mod`.
+- Docker Compose para subir a emulação local das três empresas.
 
-- `cmd/cliente`: cliente de terminal para motorista e passageiro.
-- `cmd/servidor`: inicialização configurada das instâncias.
-- `cmd/teste_carga` e `cmd/teste_integridade`: simuladores de carga e integridade legados em correção.
-- `configuracao`: identidade e configuração das empresas e pares.
-- `dominio`: usuários, trechos, rotas, reservas, transações e persistência.
-- `protocolo`: envelope das mensagens TCP.
-- `servidor`: gerenciamento TCP, REST, busca e coordenação.
+## Gerar identidades das empresas
 
-## Pré-requisitos
-
-- Go 1.27 ou versão compatível declarada em `go.mod`.
-- Docker e Docker Compose para executar o ambiente com três empresas.
-- GCC apenas para executações com o detector de corrida Go (`-race`), se disponível no sistema.
-
-## Instalação
-
-Clone ou obtenha o projeto e entre na raiz:
+Na raiz do projeto, execute uma vez:
 
 ```bash
-cd Sistema-de-Caronas
-go mod download
+go run ./cmd/gerar_chaves
 ```
 
-Compile todos os pacotes:
+O comando cria pares Ed25519 novos, atualiza as chaves públicas nos seis arquivos de configuração e grava as chaves privadas em `.env.local`. Esse arquivo é ignorado pelo Git e não deve ser enviado ao repositório. Cada nó valida que a chave privada local corresponde à chave pública anunciada e recusa iniciar se faltar uma chave de qualquer empresa.
+
+Se as chaves anteriores já foram publicadas, gere identidades novas antes da apresentação. Não reutilize os segredos antigos.
+
+## Emulação local com Docker
+
+O Compose inicia três servidores isolados, cada um com seu diretório de dados e sua chave privada:
 
 ```bash
-go build ./...
+docker compose --env-file .env.local up --build -d
+docker compose --env-file .env.local logs -f
 ```
 
-## Configuração das empresas
+Abra o cliente interativo:
 
-A instância recebe um arquivo JSON por meio de `-config`.
+```bash
+docker compose --env-file .env.local --profile cli run --rm cliente
+```
 
-Exemplos locais:
+As portas TCP são 8080, 8090 e 8100; as portas REST são 8081, 8091 e 8101. Os dados ficam em `dados_empresas/empresa_a`, `dados_empresas/empresa_b` e `dados_empresas/empresa_c`.
 
-- `config/empresa_a.json`
-- `config/empresa_b.json`
-- `config/empresa_c.json`
+Para parar os nós:
 
-Exemplos Docker:
+```bash
+docker compose --env-file .env.local down
+```
 
-- `config/docker/empresa_a.json`
-- `config/docker/empresa_b.json`
-- `config/docker/empresa_c.json`
+## Executar sem Docker
 
-Cada arquivo define identidade, URLs, portas TCP/HTTP, diretório de dados e lista de pares. Os IDs das empresas devem ser exclusivos.
+Carregue os segredos do arquivo `.env.local` na sessão do terminal. Em PowerShell:
 
-## Como executar localmente
+```powershell
+Get-Content .env.local | Where-Object { $_ -match '^[^#].*=' } | ForEach-Object {
+  $nome, $valor = $_.Split('=', 2)
+  Set-Item "Env:$nome" $valor
+}
+```
 
-Abra um terminal para cada instância:
+Em três terminais separados, inicie uma instância por empresa:
 
 ```bash
 go run ./cmd/servidor -config config/empresa_a.json
@@ -78,60 +76,35 @@ go run ./cmd/servidor -config config/empresa_b.json
 go run ./cmd/servidor -config config/empresa_c.json
 ```
 
-Em outro terminal, conecte o cliente à própria empresa:
+Inicie o cliente apontando para a empresa desejada:
 
 ```bash
 go run ./cmd/cliente 127.0.0.1:8080
 ```
 
-Clientes podem apontar para A, B ou C pelas respectivas portas TCP configuradas.
+## Apresentação em computadores diferentes
 
-## Como executar com Docker
+Use um computador por empresa. Gere as identidades uma única vez e distribua os arquivos de configuração pública (`config/empresa_*.json`) para todos os nós. Em cada computador, mantenha no `.env.local` somente a variável privada correspondente àquela empresa. Configure `endereco_tcp` e `endereco_http` para escutar em `0.0.0.0` e altere `empresa.url` e `pares[].url` para os IPs alcançáveis dos outros computadores. Libere no firewall a porta TCP do cliente e a porta HTTP entre empresas. Não copie a chave privada de um nó para outro.
 
-A emulação local das três empresas usa:
+Com três nós, o quorum é dois. Assim, uma operação continua quando um nó fica fora do ar. Para a demonstração de integridade, interrompa um nó, confirme uma operação com os outros dois, reinicie o nó e observe a sincronização. Também é possível alterar um bloco local para mostrar a rejeição da cadeia adulterada e sua substituição por uma cópia validada de um par.
 
-```bash
-make docker-up
-make docker-logs
-make docker-down
-```
-
-Os dados ficam isolados em `dados_empresas/empresa_a`, `dados_empresas/empresa_b` e `dados_empresas/empresa_c`. Não migre, apague ou sobrescreva os dados antigos em `dados_persistentados` sem autorização.
-
-Para o laboratório com computadores distintos, copie o projeto para cada máquina, ajuste listeners para `0.0.0.0`, publique TCP e HTTP e substitua URLs e IPs dos pares pelos endereços acessíveis.
-
-## Testes
-
-Execute os testes da suíte atual:
+## Testes e verificações
 
 ```bash
-CGO_ENABLED=0 go test ./...
+go test ./...
+go test -race ./...
+go vet ./...
+go build ./...
 ```
 
-Os testes usam diretórios temporários ou servidores HTTP em memória quando podem modificar estado.
+Os testes cobrem emissão autorizada, escrow, gasto duplo, replay, split de pagamento, avaliação, migração de reputação, horário e duplicidade de ocorrências, detecção de adulteração, quórum e sessões. Os cenários de apresentação com Docker e computadores distintos devem ser executados no laboratório.
 
-## Comunicação REST
+## Estrutura
 
-A comunicação entre empresas inclui recursos de identidade, busca local, consulta de trecho e operações de transação. O formato completo dos recursos, métodos, códigos e exemplos será documentado em um relatório técnico; o README mantém apenas uma visão operacional.
-
-## Tecnologias utilizadas
-
-- Go.
-- TCP nativo com JSON delimitado por quebra de linha.
-- HTTP REST.
-- HTTP standard library.
-- Goroutines, mutexes e estruturas concorrentes.
-- Arquivos JSON como persistência.
-- Docker e Docker Compose.
-- HMAC-SHA256 opcional para mensagens entre empresas.
-
-## Limites conhecidos
-
-- Timeout não é tratado como autorização automática de commit ou abort.
-- Transações preparadas podem aguardar quando coordenador ou participante estiver indisponível.
-- Não há tolerância a perda permanente de disco.
-- A autenticação HMAC protege integridade entre servidores conhecidos, mas não substitui autorização, gerenciamento seguro de certificados ou confiança do participante.
-
-## Documentação histórica
-
-A implementação anterior centralizada está registrada em [`PBL1.md`](PBL1.md).
+- `blockchain`: transações assinadas, blocos, regras do ledger, saldos e reputação.
+- `configuracao`: leitura e validação das identidades e endereços dos nós.
+- `dominio`: usuários, trechos, reservas, transações distribuídas e persistência local.
+- `servidor`: cliente TCP, API entre empresas, coordenação das reservas e consenso.
+- `cmd/cliente`: interface de terminal para motorista e passageiro.
+- `cmd/servidor`: inicialização de uma instância empresarial.
+- `cmd/gerar_chaves`: rotação de identidades do consórcio sem gravar segredos nos JSONs.

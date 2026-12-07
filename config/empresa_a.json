@@ -1,26 +1,26 @@
 {
+  "chave_privada_env": "VAIJUNTO_CHAVE_PRIVADA_a",
+  "diretorio_dados": "../dados_empresas/empresa_a",
   "empresa": {
+    "chave_publica": "15922a1906e7fe518c426f1858ffa8f5f81882d32381413f2d6b73000f1b42cd",
     "id": "empresa_a",
     "nome": "Empresa A",
-    "url": "http://192.168.100.196:8081",
-    "chave_publica": "c6936a91e4cde75c6ad5b201a6ba16cae585a82d873c1cc84841486b41d32cc6"
+    "url": "http://127.0.0.1:8081"
   },
-  "chave_privada": "ae9c01fdf2b8ea76ef2a8adbe5c679c8af3ef6fc81d87be4a822e1167634a6a6c6936a91e4cde75c6ad5b201a6ba16cae585a82d873c1cc84841486b41d32cc6",
-  "endereco_tcp": "0.0.0.0:8080",
   "endereco_http": "0.0.0.0:8081",
-  "diretorio_dados": "../dados_empresas/empresa_a",
+  "endereco_tcp": "0.0.0.0:8080",
   "pares": [
     {
+      "chave_publica": "cfcae3956276c709c0002c19bfe27f8cf4babeb0a3820e1c5d6c6750c69bdb7e",
       "id": "empresa_b",
       "nome": "Empresa B",
-      "url": "http://192.168.100.148:8081",
-      "chave_publica": "75e9392e5737aac8dc58d5d69354a22525102f74d8f0767ba93e82f4353eb5de"
+      "url": "http://127.0.0.1:8091"
     },
     {
+      "chave_publica": "f5c70e26f6a669107ca4185c12f07e4214e0e2c028cd87b4a88104efe54ddc3c",
       "id": "empresa_c",
       "nome": "Empresa C",
-      "url": "http://192.168.100.1:8081",
-      "chave_publica": "795de4994b9b63b86ee3c2e1924b51e8406e13fa8c55bf37f594e43869220751"
+      "url": "http://127.0.0.1:8101"
     }
   ]
 }

@@ -1,4 +1,4 @@
-.PHONY: build run-servidor run-cliente run-teste-concorrencia docker-up docker-down docker-logs clean-data
+.PHONY: build run-servidor run-cliente run-teste-concorrencia docker-up docker-down docker-logs clean-data gerar-chaves
 .PHONY: help
 .DEFAULT_GOAL := help
 
@@ -20,16 +20,19 @@ run-teste-concorrencia: ## Executa testes automatizados de concorrência e carga
 run-teste-integridade: ## Testa a integridade do sistema em cenarios complexos de requisições
 	go run cmd/teste_integridade/main.go $(SERVER_IP)
 
+gerar-chaves: ## Gera novas identidades e salva os segredos fora dos arquivos versionados
+	go run ./cmd/gerar_chaves
+
 ##@ Docker
 
 docker-up: ## Inicializa as três empresas em background via Compose
-	docker compose -f docker-compose.yml up --build -d
+	docker compose --env-file .env.local -f docker-compose.yml up --build -d
 
 docker-down: ## Para e remove os containers
-	docker compose -f docker-compose.yml down
+	docker compose --env-file .env.local -f docker-compose.yml down
 
 docker-logs: ## Exibe os logs das três empresas
-	docker compose -f docker-compose.yml logs -f
+	docker compose --env-file .env.local -f docker-compose.yml logs -f
 
 ##@ Manutenção
 
