@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"projeto_redes/blockchain"
 	"projeto_redes/dominio"
 	"projeto_redes/protocolo"
 	"strconv"
@@ -14,17 +15,14 @@ import (
 	"time"
 )
 
-// Variável global para armazenar o IP e porta do servidor
 var enderecoServidor = "127.0.0.1:8080"
 
 func main() {
 	reader := bufio.NewReader(os.Stdin)
 
-	// Permite passar o IP do servidor direto pelo terminal: go run main.go 192.168.1.15:8080
 	if len(os.Args) > 1 {
 		enderecoServidor = os.Args[1]
 	} else {
-		// Se não passar nada na execução, pergunta ao abrir o programa
 		fmt.Print("Digite o IP do Servidor (Pressione ENTER para '127.0.0.1:8080'): ")
 		ipInput, _ := reader.ReadString('\n')
 		ipInput = strings.TrimSpace(ipInput)
@@ -39,7 +37,6 @@ func main() {
 
 	fmt.Printf("[CONECTANDO] Servidor configurado para: %s\n", enderecoServidor)
 
-	// Loop principal de interação do cliente CLI
 	for {
 		fmt.Println("\n========================================")
 		fmt.Println("      VAIJUNTO - MENU PRINCIPAL         ")
@@ -68,7 +65,6 @@ func main() {
 	}
 }
 
-// fluxoAutenticacao gerencia os menus de entrada baseados no tipo do usuário
 func fluxoAutenticacao(reader *bufio.Reader, tipoUsuario string) {
 	for {
 		fmt.Printf("\n--- MENU %s ---\n", strings.ToUpper(tipoUsuario))
@@ -102,7 +98,6 @@ func fluxoAutenticacao(reader *bufio.Reader, tipoUsuario string) {
 	}
 }
 
-// realizarCadastro coleta dados locais e envia requisição de criação ao servidor TCP
 func realizarCadastro(reader *bufio.Reader, tipoUsuario string) {
 	fmt.Print("Insira seu Nome Completo: ")
 	nome, _ := reader.ReadString('\n')
@@ -132,7 +127,6 @@ func realizarCadastro(reader *bufio.Reader, tipoUsuario string) {
 	}
 }
 
-// realizarLoginComRetorno valida as credenciais via TCP e devolve o ID se for bem-sucedido
 func realizarLoginComRetorno(reader *bufio.Reader, tipoUsuario string) (bool, string) {
 	fmt.Print("Insira seu ID de Usuário: ")
 	idUsuario, _ := reader.ReadString('\n')
@@ -162,8 +156,6 @@ func realizarLoginComRetorno(reader *bufio.Reader, tipoUsuario string) (bool, st
 	return false, ""
 }
 
-// enviarRequisicao encapsula o padrão de comunicação do cliente TCP (Short-lived connection, de curta duração).
-// O cliente conecta, envia a string JSON terminada em '\n', aguarda resposta e desconecta.
 func enviarRequisicao(req protocolo.Requisicao) (protocolo.Resposta, error) {
 	conn, err := net.Dial("tcp", enderecoServidor)
 	if err != nil {
@@ -176,13 +168,11 @@ func enviarRequisicao(req protocolo.Requisicao) (protocolo.Resposta, error) {
 		return protocolo.Resposta{}, err
 	}
 
-	// anexa '\n' para o servidor saber onde a mensagem termina
 	_, err = conn.Write(append(bytesReq, '\n'))
 	if err != nil {
 		return protocolo.Resposta{}, err
 	}
 
-	// Bloqueia e aguarda resposta do servidor até a quebra de linha
 	respostaBytes, err := bufio.NewReader(conn).ReadBytes('\n')
 	if err != nil {
 		return protocolo.Resposta{}, err
@@ -197,13 +187,18 @@ func enviarRequisicao(req protocolo.Requisicao) (protocolo.Resposta, error) {
 	return resp, nil
 }
 
-// menuMotorista gerencia o fluxo operacional de cadastro de trechos (grafo de rotas)
+// ============================================================================
+// MENU DO MOTORISTA (ROTAS + CARTEIRA + AVALIAÇÃO + AUDITORIA BLOCKCHAIN)
+// ============================================================================
 func menuMotorista(reader *bufio.Reader, idMotorista string) {
 	for {
 		fmt.Printf("\n--- MOTORISTA LOGADO (%s) ---\n", idMotorista)
 		fmt.Println("1 - Adicionar Rota Completa")
 		fmt.Println("2 - Minhas Rotas Publicadas")
 		fmt.Println("3 - Cancelar Rota Publicada")
+		fmt.Println("4 - Minha Carteira e Reputação (Blockchain)")
+		fmt.Println("5 - Avaliar Passageiro")
+		fmt.Println("6 - Auditar Histórico da Blockchain (Ledger)")
 		fmt.Println("0 - Deslogar")
 		fmt.Print("Escolha: ")
 
@@ -240,13 +235,12 @@ func menuMotorista(reader *bufio.Reader, idMotorista string) {
 				assentos := 0
 				valor := 0.0
 
-				// Se NÃO for o destino final, solicita dados do trecho de saída
 				if !isUltima {
 					horarioSaida = lerHorarioValido(reader, "  Horário de Saída (ex: 08:00 ou 800): ", horarioAnterior)
 					horarioAnterior = horarioSaida
 
 					assentos = lerIntValido(reader, "  Assentos disponíveis para o trecho que SAI desta cidade: ")
-					valor = lerFloatValido(reader, "  Valor em R$ para o trecho que SAI desta cidade: ")
+					valor = lerFloatValido(reader, "  Valor em Tokens para o trecho que SAI desta cidade: ")
 				}
 
 				paradas = append(paradas, protocolo.ParadaRequisicao{
@@ -302,7 +296,7 @@ func menuMotorista(reader *bufio.Reader, idMotorista string) {
 			for rotaID, trechos := range rotas {
 				fmt.Printf("\n[ROTA ID: %s] (%d trecho(s))\n", rotaID, len(trechos))
 				for _, t := range trechos {
-					fmt.Printf("   * %s -> %s | Saída: %s | Assentos: %d/%d ocupados | R$ %.2f\n",
+					fmt.Printf("   * %s -> %s | Saída: %s | Assentos: %d/%d ocupados | %.2f Tokens\n",
 						t.Origem, t.Destino, formatarHorario(t.HorarioSaida), t.AssentosOcupados, t.AssentosTotais, t.Valor)
 				}
 			}
@@ -319,17 +313,34 @@ func menuMotorista(reader *bufio.Reader, idMotorista string) {
 				continue
 			}
 			fmt.Printf("\n[RESPOSTA] %s\n", resp.Mensagem)
+
+		case "4":
+			exibirCarteira(idMotorista, "", "")
+
+		case "5":
+			fluxoAvaliacao(reader, idMotorista, "Passageiro")
+
+		case "6":
+			exibirAuditoriaBlockchain(idMotorista)
 		}
 	}
 }
 
-// menuPassageiro exibe opções de visualização, busca distribuída e reserva em duas fases (2PC)
+// ============================================================================
+// MENU DO PASSAGEIRO (BUSCA + RESERVA + RECARGA + CONCLUSÃO + AVALIAÇÃO)
+// ============================================================================
 func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 	for {
 		fmt.Printf("\n--- PASSAGEIRO LOGADO (%s) ---\n", idPassageiro)
 		fmt.Println("1 - Buscar e Reservar Itinerário")
 		fmt.Println("2 - Minhas Reservas")
-		fmt.Println("3 - Cancelar Reserva")
+		fmt.Println("3 - Concluir Viagem (Liberar Pagamento aos Motoristas)")
+		fmt.Println("4 - Cancelar Reserva")
+		fmt.Println("5 - Minha Carteira e Reputação (Blockchain)")
+		fmt.Println("6 - Recarregar Tokens")
+		fmt.Println("7 - Avaliar Motorista")
+		fmt.Println("8 - Consultar Reputação Pública de Usuário")
+		fmt.Println("9 - Auditar Histórico da Blockchain (Ledger)")
 		fmt.Println("0 - Deslogar")
 		fmt.Print("Escolha: ")
 
@@ -371,10 +382,10 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 
 			fmt.Printf("\n--- ITINERÁRIOS DISPONÍVEIS (%d) ---\n", len(itinerarios))
 			for i, itin := range itinerarios {
-				fmt.Printf("[%d] Valor Total: R$ %.2f | Vagas Disponíveis: %d\n", i+1, itin.ValorTotal, itin.AssentosDisponivel)
+				fmt.Printf("[%d] Valor Total: %.2f Tokens | Vagas Disponíveis: %d\n", i+1, itin.ValorTotal, itin.AssentosDisponivel)
 				for _, t := range itin.Trechos {
-					fmt.Printf("    -> Trecho: %s para %s | Saída: %s | R$ %.2f (Motorista: %s)\n",
-						t.Origem, t.Destino, formatarHorario(t.HorarioSaida), t.Valor, t.MotoristaID)
+					fmt.Printf("    -> Trecho: %s para %s | Saída: %s | %.2f Tokens (Motorista: %s | Empresa: %s)\n",
+						t.Origem, t.Destino, formatarHorario(t.HorarioSaida), t.Valor, t.MotoristaID, t.EmpresaID)
 				}
 			}
 
@@ -407,7 +418,6 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 				})
 			}
 
-			// Monta a requisição de reserva distribuída. O servidor atuará como Coordenador do 2PC.
 			reqReserva := protocolo.Requisicao{
 				TipoAcao:     "RESERVAR_ITINERARIO",
 				IDUsuario:    idPassageiro,
@@ -440,39 +450,185 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 				continue
 			}
 
-			fmt.Println("\n--- SUAS RESERVAS ATIVAS ---")
+			fmt.Println("\n--- SUAS RESERVAS ---")
 			for _, r := range reservas {
-				fmt.Printf("\n[RESERVA ID: %v] - Valor Total: R$ %.2f\n", r["id_reserva"], r["valor_total"])
+				fmt.Printf("\n[RESERVA ID: %v] - Valor Total: %.2f Tokens\n", r["id_reserva"], r["valor_total"])
 
-				// Desserializa os trechos da reserva
 				bytesTrechos, _ := json.Marshal(r["trechos"])
 				var trechos []dominio.Trecho
 				json.Unmarshal(bytesTrechos, &trechos)
 
 				for _, t := range trechos {
-					fmt.Printf("   * Trecho: %s para %s | Saída: %s | Motorista: %s\n",
-						t.Origem, t.Destino, formatarHorario(t.HorarioSaida), t.MotoristaID)
+					fmt.Printf("   * Trecho: %s para %s | Saída: %s | Motorista: %s (%s)\n",
+						t.Origem, t.Destino, formatarHorario(t.HorarioSaida), t.MotoristaID, t.EmpresaID)
 				}
 			}
 
 		case "3":
-			fmt.Print("\nDigite o ID da Reserva que deseja cancelar: ")
-			idReserva, _ := reader.ReadString('\n')
-			idReserva = strings.TrimSpace(idReserva)
+			idReserva := lerTextoValido(reader, "\nDigite o ID da Reserva concluída (ex: tx_empresa_a_...): ")
+			req := protocolo.Requisicao{
+				TipoAcao:  "CONCLUIR_VIAGEM",
+				IDUsuario: idPassageiro,
+				IDReserva: idReserva,
+			}
+			resp, err := enviarRequisicao(req)
+			if err != nil {
+				fmt.Println("Erro de comunicação:", err)
+				continue
+			}
+			fmt.Printf("\n[PAGAMENTO BLOCKCHAIN] %s\n", resp.Mensagem)
+			if resp.Sucesso {
+				fmt.Printf("-> Hash do Bloco: %s\n", resp.DadosJSON)
+			}
 
-			req := protocolo.Requisicao{TipoAcao: "CANCELAR_RESERVA", IDUsuario: idPassageiro, IDReserva: idReserva}
+		case "4":
+			idReserva := lerTextoValido(reader, "\nDigite o ID da Reserva que deseja cancelar: ")
+			fmt.Print("Simular cancelamento tardio (aplicar multa de 20% do consórcio)? (s/n): ")
+			tardioStr, _ := reader.ReadString('\n')
+			tardio := strings.ToLower(strings.TrimSpace(tardioStr)) == "s"
+
+			req := protocolo.Requisicao{
+				TipoAcao:           "CANCELAR_RESERVA",
+				IDUsuario:          idPassageiro,
+				IDReserva:          idReserva,
+				CancelamentoTardio: tardio,
+			}
 			resp, err := enviarRequisicao(req)
 			if err != nil {
 				fmt.Println("Erro de comunicação:", err)
 				continue
 			}
 			fmt.Printf("\n[STATUS DO CANCELAMENTO] %s\n", resp.Mensagem)
+
+		case "5":
+			exibirCarteira(idPassageiro, "", "")
+
+		case "6":
+			valor := lerFloatValido(reader, "\nDigite a quantidade de Tokens para recarga: ")
+			req := protocolo.Requisicao{
+				TipoAcao:  "RECARREGAR_TOKENS",
+				IDUsuario: idPassageiro,
+				Valor:     valor,
+			}
+			resp, err := enviarRequisicao(req)
+			if err != nil {
+				fmt.Println("Erro de comunicação:", err)
+				continue
+			}
+			fmt.Printf("\n[RECARGA BLOCKCHAIN] %s\n", resp.Mensagem)
+			if resp.Sucesso {
+				fmt.Printf("-> Hash do Bloco: %s\n", resp.DadosJSON)
+			}
+
+		case "7":
+			fluxoAvaliacao(reader, idPassageiro, "Motorista")
+
+		case "8":
+			idAlvo := lerTextoValido(reader, "\nID do Usuário a consultar: ")
+			empAlvo := lerTextoValido(reader, "Empresa do Usuário (ex: empresa_a, empresa_b, empresa_c): ")
+			exibirCarteira(idPassageiro, empAlvo, idAlvo)
+
+		case "9":
+			exibirAuditoriaBlockchain(idPassageiro)
 		}
 	}
 }
 
 // ============================================================================
-// FUNÇÕES AUXILIARES DE VALIDAÇÃO E ENTRADA RECURSIVA/LOOP
+// FUNÇÕES AUXILIARES DE BLOCKCHAIN (CARTEIRA, AVALIAÇÃO E AUDITORIA)
+// ============================================================================
+func exibirCarteira(idSolicitante, empresaAlvo, idAlvo string) {
+	req := protocolo.Requisicao{
+		TipoAcao:    "CONSULTAR_CARTEIRA",
+		IDUsuario:   idSolicitante,
+		EmpresaAlvo: empresaAlvo,
+		IDAlvo:      idAlvo,
+	}
+	resp, err := enviarRequisicao(req)
+	if err != nil {
+		fmt.Println("Erro de comunicação:", err)
+		return
+	}
+	if !resp.Sucesso {
+		fmt.Printf("\n[ERRO] %s\n", resp.Mensagem)
+		return
+	}
+	var dados map[string]interface{}
+	_ = json.Unmarshal([]byte(resp.DadosJSON), &dados)
+
+	fmt.Println("\n========================================")
+	fmt.Println("      IDENTIDADE E CARTEIRA DIGITAL     ")
+	fmt.Println("========================================")
+	fmt.Printf("Usuário ID      : %v\n", dados["usuario_id"])
+	fmt.Printf("Chave Pública   : %v\n", dados["chave_publica"])
+	fmt.Printf("Saldo Livre     : %.2f Tokens\n", dados["saldo_disponivel"])
+	fmt.Printf("Saldo em Escrow : %.2f Tokens\n", dados["saldo_bloqueado"])
+	fmt.Printf("Reputação Média : %.2f / 5.00 (%v avaliação(ões))\n", dados["media_reputacao"], dados["total_avaliacoes"])
+	fmt.Println("========================================")
+}
+
+func fluxoAvaliacao(reader *bufio.Reader, idAutor, papelAlvo string) {
+	idAlvo := lerTextoValido(reader, fmt.Sprintf("\nID do %s avaliado: ", papelAlvo))
+	empAlvo := lerTextoValido(reader, fmt.Sprintf("Empresa do %s (ex: empresa_a, empresa_b, empresa_c): ", papelAlvo))
+	idReserva := lerTextoValido(reader, "ID da Reserva / Viagem vinculada: ")
+	nota := lerIntValido(reader, "Nota (1 a 5): ")
+	if nota < 1 || nota > 5 {
+		fmt.Println("Erro: a nota deve ser entre 1 e 5.")
+		return
+	}
+
+	req := protocolo.Requisicao{
+		TipoAcao:    "AVALIAR_USUARIO",
+		IDUsuario:   idAutor,
+		IDAlvo:      idAlvo,
+		EmpresaAlvo: empAlvo,
+		IDReserva:   idReserva,
+		Nota:        nota,
+	}
+	resp, err := enviarRequisicao(req)
+	if err != nil {
+		fmt.Println("Erro de comunicação:", err)
+		return
+	}
+	fmt.Printf("\n[REPUTAÇÃO BLOCKCHAIN] %s\n", resp.Mensagem)
+	if resp.Sucesso {
+		fmt.Printf("-> Hash do Bloco: %s\n", resp.DadosJSON)
+	}
+}
+
+func exibirAuditoriaBlockchain(idSolicitante string) {
+	req := protocolo.Requisicao{
+		TipoAcao:  "AUDITAR_BLOCKCHAIN",
+		IDUsuario: idSolicitante,
+	}
+	resp, err := enviarRequisicao(req)
+	if err != nil {
+		fmt.Println("Erro de comunicação:", err)
+		return
+	}
+	fmt.Printf("\n[AUDITORIA] %s\n", resp.Mensagem)
+	if !resp.Sucesso {
+		return
+	}
+
+	var blocos []blockchain.Bloco
+	if err := json.Unmarshal([]byte(resp.DadosJSON), &blocos); err != nil {
+		return
+	}
+
+	for _, b := range blocos {
+		fmt.Printf("\n--- BLOCO #%d (Proponente: %s | Votos: %d) ---\n", b.Indice, b.ProponenteID, len(b.AssinaturasValidadores))
+		fmt.Printf("  Hash Anterior : %s\n", b.HashAnterior)
+		fmt.Printf("  Hash Atual    : %s\n", b.HashAtual)
+		fmt.Printf("  Transações (%d):\n", len(b.Transacoes))
+		for _, tx := range b.Transacoes {
+			fmt.Printf("    * [%s] ID=%s | Valor=%.2f | Nota=%d | Ref=%s\n", tx.Tipo, tx.ID, tx.Valor, tx.Nota, tx.ReferenciaID)
+		}
+	}
+}
+
+// ============================================================================
+// FUNÇÕES AUXILIARES DE VALIDAÇÃO
 // ============================================================================
 func lerTextoValido(reader *bufio.Reader, mensagem string) string {
 	for {
