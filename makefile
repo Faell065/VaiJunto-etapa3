@@ -28,6 +28,9 @@ docker-up: ## Inicializa as três empresas em background via Compose
 docker-down: ## Para e remove os containers
 	docker compose -f docker-compose.yml down
 
+docker-cliente-down: ## Para e remove os containers
+	docker compose --profile cli -f docker-compose.yml down
+
 docker-logs: ## Exibe os logs das três empresas
 	docker compose -f docker-compose.yml logs -f
 

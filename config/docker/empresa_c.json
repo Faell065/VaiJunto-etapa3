@@ -2,8 +2,10 @@
   "empresa": {
     "id": "empresa_c",
     "nome": "Empresa C",
-    "url": "http://empresa_c:8081"
+    "url": "http://[ip_maquina_c]:8101",
+    "chave_publica": "795de4994b9b63b86ee3c2e1924b51e8406e13fa8c55bf37f594e43869220751"
   },
+  "chave_privada": "e7e427ea3707802322d772970fd1229c7937fb5638b630485f33e5073a082ec6795de4994b9b63b86ee3c2e1924b51e8406e13fa8c55bf37f594e43869220751",
   "endereco_tcp": "0.0.0.0:8080",
   "endereco_http": "0.0.0.0:8081",
   "diretorio_dados": "../../dados_empresas/empresa_c",
@@ -11,12 +13,14 @@
     {
       "id": "empresa_a",
       "nome": "VaiJunto",
-      "url": "http://empresa_a:8081"
+      "url": "http://[ip_maquina_a]:8081",
+      "chave_publica": "c6936a91e4cde75c6ad5b201a6ba16cae585a82d873c1cc84841486b41d32cc6"
     },
     {
       "id": "empresa_b",
       "nome": "Empresa B",
-      "url": "http://empresa_b:8081"
+      "url": "http://[ip_maquina_b]:8081",
+      "chave_publica": "75e9392e5737aac8dc58d5d69354a22525102f74d8f0767ba93e82f4353eb5de"
     }
   ]
 }

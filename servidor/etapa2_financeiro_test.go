@@ -168,3 +168,27 @@ func TestEtapa2_CancelamentoTardioRetemMultaNaRede(t *testing.T) {
 		t.Fatalf("motorista deveria receber 20.0 de multa, recebeu %.2f", contaMotB.SaldoDisponivel)
 	}
 }
+
+func TestEtapa2_SincronizacaoDiscoEntreHTTPeTCP(t *testing.T) {
+	sA, sB, _, fechar := montarConsorcioTeste(t)
+	defer fechar()
+
+	idMotB, _ := sB.Gerenciador.CadastrarUsuario("Carlos", "123", "motorista")
+	idPassA, _ := sA.Gerenciador.CadastrarUsuario("Rafael", "123", "passageiro")
+
+	// Empresa A registra uma avaliação para o motorista da Empresa B
+	if _, err := sA.AvaliarUsuarioNaBlockchain(idPassA, "empresa_b", idMotB, "itin_sync_1", 4); err != nil {
+		t.Fatalf("falha ao avaliar motorista B: %v", err)
+	}
+
+	// Simula o servidor TCP de B recarregando do disco antes de responder CONSULTAR_CARTEIRA
+	_ = sB.Consenso.Cadeia.CarregarDoDisco()
+	uMotB, _ := sB.Gerenciador.ObterUsuario(idMotB)
+	contaNoB, err := sB.Consenso.Cadeia.ConsultarContaUsuario(uMotB.ChavePublica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contaNoB.TotalAvaliacoes != 1 || contaNoB.MediaReputacao() != 4.0 {
+		t.Fatalf("servidor B não refletiu a avaliação gravada via HTTP: %+v", contaNoB)
+	}
+}

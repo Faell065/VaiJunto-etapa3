@@ -334,6 +334,8 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Blockchain não inicializada."}
 			break
 		}
+		_ = s.Consenso.Cadeia.CarregarDoDisco()
+		
 		alvoID := req.IDUsuario
 		if req.IDAlvo != "" {
 			alvoID = req.IDAlvo

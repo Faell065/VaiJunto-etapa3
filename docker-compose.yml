@@ -13,11 +13,11 @@ services:
       - ./dados_empresas/empresa_a:/app/dados_empresas/empresa_a
     restart: unless-stopped
 
-cliente_caronas:
-    build:
-      context: .
-      dockerfile: Dockerfile.servidor
-    entrypoint: ["/app/cliente_exe"]
-    profiles: ["cli"]
-    stdin_open: true
-    tty: true
+  cliente_caronas:
+      build:
+        context: .
+        dockerfile: Dockerfile.servidor
+      entrypoint: ["/app/cliente_exe"]
+      profiles: ["cli"]
+      stdin_open: true
+      tty: true
