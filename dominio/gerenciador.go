@@ -461,11 +461,17 @@ func (g *GerenciadorDeRotas) ListarReservasPassageiro(passageiroID string) []map
 				}
 			}
 
+			status := res.StatusViagem
+			if status == "" {
+				status = "ATIVA"
+			}
+
 			lista = append(lista, map[string]interface{}{
-				"id_reserva":  res.ID,
-				"itens":       res.Itens,
-				"trechos":     trechosReserva,
-				"valor_total": valorTotal,
+				"id_reserva":    res.ID,
+				"status_viagem": status,
+				"itens":         res.Itens,
+				"trechos":       trechosReserva,
+				"valor_total":   valorTotal,
 			})
 		}
 	}

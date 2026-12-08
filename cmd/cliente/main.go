@@ -452,7 +452,11 @@ func menuPassageiro(reader *bufio.Reader, idPassageiro string) {
 
 			fmt.Println("\n--- SUAS RESERVAS ---")
 			for _, r := range reservas {
-				fmt.Printf("\n[RESERVA ID: %v] - Valor Total: %.2f Tokens\n", r["id_reserva"], r["valor_total"])
+				status := r["status_viagem"]
+				if status == nil || status == "" {
+					status = "ATIVA"
+				}
+				fmt.Printf("\n[RESERVA ID: %v] [%v] - Valor Total: %.2f Tokens\n", r["id_reserva"], status, r["valor_total"])
 
 				bytesTrechos, _ := json.Marshal(r["trechos"])
 				var trechos []dominio.Trecho
