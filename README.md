@@ -85,6 +85,7 @@ O projeto é organizado em pacotes modulares com responsabilidades bem definidas
 * **`cmd/cliente/`**: Terminal interativo CLI para motoristas e passageiros.
 * **`cmd/servidor/`**: Ponto de entrada dos nós servidores.
 * **`cmd/gerar_chaves/`**: Utilitário para gerar pares de chaves `Ed25519` válidos para os arquivos de configuração das empresas.
+* **`cmd/emulador/`**: Script de emulação ponta a ponta (`cmd/emulador/main.go`) que se conecta via sockets TCP simultaneamente às três empresas do consórcio para automatizar o povoamento do *Ledger* — cadastrando motoristas e passageiros, publicando trechos interligados entre A, B e C, realizando recargas, executando uma reserva multi-empresa com *Escrow* e *Split* atômico, registrando avaliações mútuas e simulando um cancelamento tardio com retenção de multa de 20%.
 
 ---
 
@@ -112,10 +113,9 @@ O projeto é organizado em pacotes modulares com responsabilidades bem definidas
 * `make` (opcional, para atalhos de gerenciamento).
 
 Para compilar localmente:
-```bash
-go mod download
-go build ./...
-```
+
+    go mod download
+    go build ./...
 
 ---
 
@@ -124,39 +124,38 @@ go build ./...
 Cada instância recebe um arquivo JSON via flag `-config`. Os arquivos para execução em contêineres ficam em `config/docker/empresa_a.json`, `empresa_b.json` e `empresa_c.json`.
 
 Para gerar novos pares de chaves `Ed25519` para as três empresas:
-```bash
-go run ./cmd/gerar_chaves/main.go
-```
+
+    go run ./cmd/gerar_chaves/main.go
 
 Exemplo de configuração (`config/docker/empresa_a.json`):
-```json
-{
-  "empresa": {
-    "id": "empresa_a",
-    "nome": "VaiJunto",
-    "url": "http://172.16.201.4:8081",
-    "chave_publica": "<CHAVE_PUBLICA_EMPRESA_A>"
-  },
-  "chave_privada": "<CHAVE_PRIVADA_EMPRESA_A>",
-  "endereco_tcp": "0.0.0.0:8080",
-  "endereco_http": "0.0.0.0:8081",
-  "diretorio_dados": "../../dados_empresas/empresa_a",
-  "pares": [
+
     {
-      "id": "empresa_b",
-      "nome": "Empresa B",
-      "url": "http://172.16.201.2:8081",
-      "chave_publica": "<CHAVE_PUBLICA_EMPRESA_B>"
-    },
-    {
-      "id": "empresa_c",
-      "nome": "Empresa C",
-      "url": "http://172.16.201.5:8081",
-      "chave_publica": "<CHAVE_PUBLICA_EMPRESA_C>"
+      "empresa": {
+        "id": "empresa_a",
+        "nome": "VaiJunto",
+        "url": "http://172.16.201.4:8081",
+        "chave_publica": "<CHAVE_PUBLICA_EMPRESA_A>"
+      },
+      "chave_privada": "<CHAVE_PRIVADA_EMPRESA_A>",
+      "endereco_tcp": "0.0.0.0:8080",
+      "endereco_http": "0.0.0.0:8081",
+      "diretorio_dados": "../../dados_empresas/empresa_a",
+      "pares": [
+        {
+          "id": "empresa_b",
+          "nome": "Empresa B",
+          "url": "http://172.16.201.2:8081",
+          "chave_publica": "<CHAVE_PUBLICA_EMPRESA_B>"
+        },
+        {
+          "id": "empresa_c",
+          "nome": "Empresa C",
+          "url": "http://172.16.201.5:8081",
+          "chave_publica": "<CHAVE_PUBLICA_EMPRESA_C>"
+        }
+      ]
     }
-  ]
-}
-```
+
 > **Importante:** Ao rodar em contêineres Docker, `endereco_tcp` e `endereco_http` devem utilizar `0.0.0.0` para aceitar conexões externas mapeadas pelo host, e a `chave_publica` de cada par deve coincidir exatamente com a chave declarada no JSON da respectiva empresa.
 
 ---
@@ -167,28 +166,32 @@ Exemplo de configuração (`config/docker/empresa_a.json`):
 
 Em cada computador do consórcio, configure o `docker-compose.yml` apontando para o arquivo `config/docker/empresa_x.json` correspondente e execute:
 
-```bash
-# Subir o servidor em segundo plano (compilando a imagem)
-make docker-up
+    # Subir o servidor em segundo plano (compilando a imagem)
+    make docker-up
 
-# Acompanhar logs em tempo real (consenso, auditoria e 2PC)
-make docker-logs
+    # Acompanhar logs em tempo real (consenso, auditoria e 2PC)
+    make docker-logs
 
-# Derrubar os contêineres
-make docker-down
+    # Derrubar os contêineres
+    make docker-down
 
-# Limpar dados persistidos e resetar o Ledger para o Bloco #0 (Gênesis)
-make clean-data
-```
+    # Limpar dados persistidos e resetar o Ledger para o Bloco #0 (Gênesis)
+    make clean-data
 
 ### Execução Local (Sem Docker)
 
 Abra três terminais distintos para os servidores:
+
+    go run ./cmd/servidor -config config/empresa_a.json
+    go run ./cmd/servidor -config config/empresa_b.json
+    go run ./cmd/servidor -config config/empresa_c.json
+
+### Povoamento Automatizado do Consórcio (Emulador)
+
+Para demonstrar o sistema com histórico já populado na Blockchain (sem precisar cadastrar usuários, rotas e transações manualmente um a um), execute o emulador a partir de qualquer máquina com acesso à rede do laboratório informando os endereços TCP das três empresas:
+
 ```bash
-go run ./cmd/servidor -config config/empresa_a.json
-go run ./cmd/servidor -config config/empresa_b.json
-go run ./cmd/servidor -config config/empresa_c.json
-```
+go run ./cmd/emulador/main.go -a <IP_EMPRESA_A>:8080 -b <IP_EMPRESA_B>:8080 -c <IP_EMPRESA_C>:8090
 
 ---
 
@@ -196,13 +199,11 @@ go run ./cmd/servidor -config config/empresa_c.json
 
 O cliente pode ser executado diretamente via Go ou por meio do contêiner CLI configurado no `docker-compose.yml`:
 
-```bash
-# Via Go instalado no host
-go run ./cmd/cliente/main.go <IP_DO_SERVIDOR>:<PORTA_TCP>
+    # Via Go instalado no host
+    go run ./cmd/cliente/main.go <IP_DO_SERVIDOR>:<PORTA_TCP>
 
-# Ou via contêiner Docker (sem exigir Go no host)
-docker compose run --rm cliente_caronas <IP_DO_SERVIDOR>:<PORTA_TCP>
-```
+    # Ou via contêiner Docker (sem exigir Go no host)
+    docker compose run --rm cliente_caronas <IP_DO_SERVIDOR>:<PORTA_TCP>
 
 ### Fluxo Operacional no Terminal
 
@@ -227,10 +228,23 @@ docker compose run --rm cliente_caronas <IP_DO_SERVIDOR>:<PORTA_TCP>
 ## 9. Testes Automatizados e Roteiro de Auditoria (Fraude e Falhas)
 
 ### Suíte de Testes Unitários e de Integração
-Execute todos os testes automatizados (criptografia, máquina de estados, 2PC, consenso HTTP por quórum, gasto duplo e recuperação de cadeia):
-```bash
-go test -v ./...
-```
+
+Para executar toda a suíte do projeto (comprovando que as funcionalidades do PBL 1 e PBL 2 permanecem íntegras junto às novidades do PBL 3):
+
+    go test -v ./...
+
+Para executar **apenas** os novos testes desenvolvidos especificamente para o **PBL 3**:
+
+    go test -v ./blockchain && go test -v ./servidor -run "TestEtapa2|TestConsensoDistribuidoQuorumESincronizacaoHTTP"
+
+#### O que cada novo teste do PBL 3 valida (`PASS`)
+
+* **`blockchain/TestFluxoFinanceiroEscrowSplitEGastoDuplo`**: Valida todo o ciclo econômico na máquina de estados da blockchain (*World State*). Comprova que a recarga de tokens credita o saldo disponível, o bloqueio em *Escrow* move o valor para saldo bloqueado, tentativas de **gasto duplo** (reutilizar saldo já comprometido ou reservar acima do saldo livre) são rejeitadas, o *split* distribui os valores corretos aos destinatários, o cancelamento estorna adequadamente e a média de reputação é calculada de forma determinística.
+* **`blockchain/TestDeteccaoAdulteracaoERecuperacaoPorMaioria`**: Simula a violação direta de um bloco gravado no histórico local (`ledger.json`). Comprova que a auditoria detecta a quebra do encadeamento `SHA-256` ou das assinaturas `Ed25519` dos validadores e substitui automaticamente a cadeia corrompida pela cópia íntegra validada pela maioria do consórcio.
+* **`servidor/TestConsensoDistribuidoQuorumESincronizacaoHTTP`**: Sobe múltiplos servidores HTTP reais e testa a votação distribuída por quórum de maioria simples ($\lfloor N/2 \rfloor + 1$). Comprova que um nó proponente coleta assinaturas dos pares via REST, sela o bloco ao atingir o quórum mínimo e permite que outros nós sincronizem a cadeia pela rede.
+* **`servidor/TestEtapa2_ReservaEscrowSplitConclusaoEAvaliacao`**: Testa a integração ponta a ponta entre o protocolo **Two-Phase Commit (2PC)** das vagas e a **Blockchain** entre três empresas (`empresa_a`, `empresa_b` e `empresa_c`). Comprova que: (1) a reserva inter-empresas bloqueia o valor total em *Escrow*; (2) se uma segunda reserva exceder o saldo livre, ela falha **e o *hold* físico do assento no 2PC é abortado** (atomicidade entre vaga e pagamento); (3) a conclusão da viagem executa o *split* atômico para motoristas de empresas distintas em um único bloco; e (4) uma avaliação registrada em A é auditada com sucesso a partir de C.
+* **`servidor/TestEtapa2_CancelamentoTardioRetemMultaNaRede`**: Valida a aplicação automática da política de cancelamento tardio sobre o *Escrow*. Comprova que a rede devolve **80%** do valor ao passageiro, repassa os **20%** de multa ao motorista e grava na blockchain o estorno, o repasse da multa e a ocorrência reputacional.
+* **`servidor/TestEtapa2_SincronizacaoDiscoEntreHTTPeTCP`**: Valida a consistência entre blocos persistidos no disco via fluxo HTTP REST e consultas subsequentes atendidas pelo servidor TCP, garantindo que saldos e avaliações atualizados por pares remotos sejam refletidos imediatamente sem leituras obsoletas em memória.
 
 ### Demonstração de Tolerância a Falhas e Adulteração
 1. **Queda de Nó (Quórum 2/3):** Derrube o contêiner da `empresa_c` (`make docker-down`). Realize recargas ou reservas nas empresas A e B — o consenso continua operando normalmente com 2 assinaturas. Ao religar a `empresa_c` (`make docker-up`), ela sincroniza automaticamente os blocos perdidos via `GET /api/v1/blocos/cadeia`.
