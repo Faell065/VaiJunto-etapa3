@@ -190,9 +190,9 @@ Abra três terminais distintos para os servidores:
 
 Para demonstrar o sistema com histórico já populado na Blockchain (sem precisar cadastrar usuários, rotas e transações manualmente um a um), execute o emulador a partir de qualquer máquina com acesso à rede do laboratório informando os endereços TCP das três empresas:
 
-`bash
+```bash
 go run ./cmd/emulador/main.go -a <IP_EMPRESA_A>:8080 -b <IP_EMPRESA_B>:8080 -c <IP_EMPRESA_C>:8090
-
+```
 ---
 
 ## 8. Manual de Uso do Cliente CLI
