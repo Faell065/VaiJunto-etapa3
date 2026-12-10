@@ -73,6 +73,8 @@ func (s *Servidor) ProporBlocoConsorcio(transacoes []blockchain.Transacao) (bloc
 
 	s.muConsenso.Lock()
 	defer s.muConsenso.Unlock()
+	
+	_ = s.Consenso.Cadeia.CarregarDoDisco()
 
 	// 1. Valida localmente antes de incomodar a rede
 	if err := s.Consenso.Cadeia.ValidarTransacoesParaNovoBloco(transacoes); err != nil {
@@ -156,6 +158,8 @@ func (s *Servidor) SincronizarBlockchain() {
 	if s.Consenso == nil || s.Configuracao == nil {
 		return
 	}
+
+	_ = s.Consenso.Cadeia.CarregarDoDisco()
 
 	// Verifica primeiro se a própria cadeia local sofreu adulteração em disco
 	cadeiaLocal := s.Consenso.Cadeia.ObterTodosBlocos()

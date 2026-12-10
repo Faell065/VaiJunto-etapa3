@@ -1,0 +1,71 @@
+elementos essenciais blockchain
+1. Identidade e Autenticidade (PKI)
+2. Imutabilidade e Encadeamento
+3. Consenso por Quórum
+4. Máquina de Estados (World State)
+5. Prevenção de Gasto Duplo
+6. Tolerância a Adulteração
+7. Bloco Gênesis Determinístico
+
+Regras economicas do consorcio antes da assin de qualquer Bloco
+
+    Recarga de Tokens (RECARGA)
+    Reserva com Garantia — Escrow (RESERVA_ESCROW)
+    Conclusão de Viagem e Split Atômico (LIBERAR_PAGAMENTO)
+    Política de Cancelamento e Multa (CANCELAMENTO + LIBERAR_PAGAMENTO + AVALIACAO)
+    Reputação Imutável (AVALIACAO)
+
+todo o pakage blockchain é novo(
+    estruturas: tipos de transações, anatomia do bloco
+    cripto: gera de chaves, serializa para assinatura e verificações
+    cadeia: cria bloco genesis, deep copy, auditoria, subst de cadeia
+    estado: World State, do bloco genesis ao ultimo, reconstroi saldos, reputação e valida transações antes do voto.
+)
+
+outros arquivos(
+    servidor/blockchain_consenso: propoe bloo, envia, coleta assin's, propaga bloco assin e sincroniza blockchain
+    blockchain_negocio: conecta as regras financeiras da bc ao fluxo de caronas
+    coordenacao&busca_distribuida: Integração do Escrow a busca distribuida e ao 2PC
+    http&servidor: adequação da api REST
+    dominio/: structs alteradas e persistencia 
+    cmd/gerar_chaves: gera uma vez as chaves Ed25519 para servidores.
+)
+
+cntrl k + 0 -> colapsa tudo
+cntrl k + j -> expande tudo
+
+
+
+Comunicação Servidor ↔ Servidor (API REST / HTTP) arquivo http.go
+    GET /api/v1/empresa: Identidade do nó.
+    POST /api/v1/itinerarios/buscar: Consulta de trechos disponíveis para composição de rotas.
+    POST /api/v1/transacoes/{tx_id}/prepare | commit | abort | cancelar | forcar_cancelamento: Protocolo 2PC de reserva de assentos.
+    
+    GET /api/v1/usuarios/{usuario_id}/chave: Descoberta da chave pública Ed25519 de motoristas/passageiros de empresas parceiras para split de pagamento e avaliações.
+    GET /api/v1/blocos/cadeia: Retorna o Ledger completo do nó para sincronização e auditoria.
+    POST /api/v1/blocos/propor: Fase 1 do consenso — submete um bloco candidato para validação e assinatura dos pares.
+    POST /api/v1/blocos/confirmar: Fase 2 do consenso — entrega o bloco selado com quórum para persistência nos pares.
+
+
+
+todos os testes: go test -v ./...
+somente novos testes: go test -v ./blockchain && go test -v ./servidor -run "TestEtapa2|TestConsensoDistribuidoQuorumESincronizacaoHTTP"
+package blockchain
+TestFluxoFinanceiroEscrowSplitEGastoDuplo
+    O que testa: Todo o ciclo econômico na máquina de estados da blockchain.
+
+TestDeteccaoAdulteracaoERecuperacaoPorMaioria
+    O que testa: Integridade criptográfica do histórico (ledger.json) e autocorreção por maioria da rede
+
+package servidor
+TestConsensoDistribuidoQuorumESincronizacaoHTTP
+    O que testa: Proposta de bloco entre múltiplos servidores via HTTP REST, votação por quórum de maioria simples e sincronização de cadeia entre nós
+
+TestEtapa2_ReservaEscrowSplitConclusaoEAvaliacao
+    O que testa: Integração ponta a ponta entre o Two-Phase Commit (2PC) das reservas inter-empresas e a Blockchain (com 3 empresas: A, B e C).
+
+TestEtapa2_CancelamentoTardioRetemMultaNaRede
+    O que testa: A regra de cancelamento tardio do consórcio sobre o Escrow.
+
+TestEtapa2_SincronizacaoDiscoEntreHTTPeTCP
+    O que testa: A coerência entre os blocos recebidos/gravados no disco via fluxo HTTP e a leitura feita pelo lado que atende as operações/consultas.

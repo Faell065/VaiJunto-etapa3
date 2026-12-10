@@ -128,3 +128,35 @@ func (g *GerenciadorDeRotas) RemoverReservaDistribuida(passageiroID, reservaID s
 	_ = g.SalvarDados()
 	return itens, true
 }
+
+// ObterReserva retorna uma cópia segura de uma reserva armazenada.
+func (g *GerenciadorDeRotas) ObterReserva(reservaID string) (Reserva, bool) {
+	g.muReservas.RLock()
+	defer g.muReservas.RUnlock()
+	res, existe := g.Reservas[reservaID]
+	if !existe {
+		return Reserva{}, false
+	}
+	copia := *res
+	copia.Itens = append([]ItemTransacao(nil), res.Itens...)
+	copia.Trechos = append([]Trecho(nil), res.Trechos...)
+	return copia, true
+}
+
+// AtualizarEscrowEStatusReserva registra o valor travado na blockchain e atualiza o ciclo de vida da viagem.
+func (g *GerenciadorDeRotas) AtualizarEscrowEStatusReserva(reservaID string, valorEscrow float64, status string) error {
+	g.muReservas.Lock()
+	res, existe := g.Reservas[reservaID]
+	if !existe {
+		g.muReservas.Unlock()
+		return fmt.Errorf("reserva %s não encontrada", reservaID)
+	}
+	if valorEscrow >= 0 {
+		res.ValorEscrow = valorEscrow
+	}
+	if status != "" {
+		res.StatusViagem = status
+	}
+	g.muReservas.Unlock()
+	return g.SalvarDados()
+}

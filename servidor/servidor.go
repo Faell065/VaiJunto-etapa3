@@ -156,6 +156,9 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 
 			for _, af := range afetadas {
 				if af.CoordenadorID == s.Configuracao.Empresa.ID {
+					if resAfetada, okRes := s.Gerenciador.ObterReserva(af.TxID); okRes {
+						_ = s.ProcessarCancelamentoNaBlockchain(resAfetada, true, false)
+					}
 					// Nós somos o coordenador! O motorista era nosso mesmo.
 					// Deletamos a reserva do passageiro local e mandamos as outras empresas liberarem a vaga.
 					if itens, existe := s.Gerenciador.RemoverReservaForcada(af.TxID); existe {
@@ -230,6 +233,12 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 
 	case "CANCELAR_RESERVA":
 		if s.Configuracao != nil {
+			if resCancelada, okRes := s.Gerenciador.ObterReserva(req.IDReserva); okRes && resCancelada.PassageiroID == req.IDUsuario {
+				if errBc := s.ProcessarCancelamentoNaBlockchain(resCancelada, false, req.CancelamentoTardio); errBc != nil {
+					resp = protocolo.Resposta{Sucesso: false, Mensagem: "Erro ao processar cancelamento na blockchain: " + errBc.Error()}
+					break
+				}
+			}
 			if itens, existe := s.Gerenciador.RemoverReservaDistribuida(req.IDUsuario, req.IDReserva); existe {
 				for _, item := range itens {
 					if item.EmpresaID == s.Configuracao.Empresa.ID {
@@ -281,6 +290,92 @@ func (s *Servidor) atenderCliente(conn net.Conn) {
 				Mensagem:  fmt.Sprintf("Rota cadastrada com sucesso! Foram gerados %d trechos independentes.", len(idsGerados)),
 				DadosJSON: fmt.Sprintf("%v", idsGerados),
 			}
+		}
+	
+	// Cases para o 3° Problema
+	case "RECARREGAR_TOKENS":
+		bloco, err := s.RecarregarTokensPassageiro(req.IDUsuario, req.Valor)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+		} else {
+			resp = protocolo.Resposta{
+				Sucesso:   true,
+				Mensagem:  fmt.Sprintf("Recarga de %.2f tokens confirmada no Bloco #%d!", req.Valor, bloco.Indice),
+				DadosJSON: bloco.HashAtual,
+			}
+		}
+
+	case "CONCLUIR_VIAGEM":
+		bloco, err := s.ConcluirViagemEDistribuirPagamento(req.IDUsuario, req.IDReserva)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+		} else {
+			resp = protocolo.Resposta{
+				Sucesso:   true,
+				Mensagem:  fmt.Sprintf("Viagem concluída e pagamento distribuído aos motoristas no Bloco #%d!", bloco.Indice),
+				DadosJSON: bloco.HashAtual,
+			}
+		}
+
+	case "AVALIAR_USUARIO":
+		bloco, err := s.AvaliarUsuarioNaBlockchain(req.IDUsuario, req.EmpresaAlvo, req.IDAlvo, req.IDReserva, req.Nota)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+		} else {
+			resp = protocolo.Resposta{
+				Sucesso:   true,
+				Mensagem:  fmt.Sprintf("Avaliação (nota %d) registrada permanentemente no Bloco #%d!", req.Nota, bloco.Indice),
+				DadosJSON: bloco.HashAtual,
+			}
+		}
+
+	case "CONSULTAR_CARTEIRA":
+		if s.Consenso == nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Blockchain não inicializada."}
+			break
+		}
+		_ = s.Consenso.Cadeia.CarregarDoDisco()
+		
+		alvoID := req.IDUsuario
+		if req.IDAlvo != "" {
+			alvoID = req.IDAlvo
+		}
+		pubAlvo, err := s.obterChavePublicaUsuario(req.EmpresaAlvo, alvoID)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+			break
+		}
+		conta, err := s.Consenso.Cadeia.ConsultarContaUsuario(pubAlvo)
+		if err != nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: err.Error()}
+			break
+		}
+		dados, _ := json.Marshal(map[string]interface{}{
+			"usuario_id":       alvoID,
+			"chave_publica":    conta.ChavePublica,
+			"saldo_disponivel": conta.SaldoDisponivel,
+			"saldo_bloqueado":  conta.SaldoBloqueado,
+			"media_reputacao":  conta.MediaReputacao(),
+			"total_avaliacoes": conta.TotalAvaliacoes,
+		})
+		resp = protocolo.Resposta{
+			Sucesso:   true,
+			Mensagem:  fmt.Sprintf("Saldo Livre: %.2f | Bloqueado (Escrow): %.2f | Reputação: %.2f (%d avaliações)", conta.SaldoDisponivel, conta.SaldoBloqueado, conta.MediaReputacao(), conta.TotalAvaliacoes),
+			DadosJSON: string(dados),
+		}
+
+	case "AUDITAR_BLOCKCHAIN":
+		if s.Consenso == nil {
+			resp = protocolo.Resposta{Sucesso: false, Mensagem: "Blockchain não inicializada."}
+			break
+		}
+		s.SincronizarBlockchain()
+		blocos := s.Consenso.Cadeia.ObterTodosBlocos()
+		dados, _ := json.Marshal(blocos)
+		resp = protocolo.Resposta{
+			Sucesso:   true,
+			Mensagem:  fmt.Sprintf("Auditoria concluída: cadeia íntegra com %d blocos validados.", len(blocos)),
+			DadosJSON: string(dados),
 		}
 
 	default:

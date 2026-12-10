@@ -105,6 +105,15 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 	}
 
 	_ = s.Gerenciador.SetEstadoCoordenador(txID, dominio.EstadoCoordenadorPreparedAll)
+	// ============================================
+	// BLOQUEIO FINANCEIRO NA BLOCKCHAIN (ESCROW)
+	// ============================================
+	if err := s.RegistrarEscrowReserva(txID, passageiroID, valorTotal); err != nil {
+		motivo := "falha no bloqueio de tokens (escrow): " + err.Error()
+		s.abortarPreparados(txID, preparados, urls, cliente, motivo)
+		return s.estadoCoordenador(txID), fmt.Errorf("%s", motivo)
+	}
+
 	_ = s.Gerenciador.SetEstadoCoordenador(txID, dominio.EstadoCoordenadorCommitted)
 
 	// ============================================
@@ -132,6 +141,11 @@ func (s *Servidor) ExecutarReservaDistribuida(passageiroID string, itens []domin
 	_ = s.Gerenciador.SetEstadoCoordenador(txID, dominio.EstadoCoordenadorConfirmado)
 	if err := s.Gerenciador.CriarReservaDistribuida(txID, s.Configuracao.Empresa.ID, passageiroID, itens, trechos, valorTotal); err != nil {
 		return s.estadoCoordenador(txID), err
+	}
+	if s.Consenso != nil && valorTotal > 0 {
+		if u, ok := s.Gerenciador.ObterUsuario(passageiroID); ok && u.ChavePrivada != "" {
+			_ = s.Gerenciador.AtualizarEscrowEStatusReserva(txID, valorTotal, "ATIVA")
+		}
 	}
 	return s.estadoCoordenador(txID), nil
 }

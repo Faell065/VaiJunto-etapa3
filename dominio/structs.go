@@ -94,15 +94,17 @@ type Usuario struct {
 }
 
 type Reserva struct {
-	ID           string          `json:"id"`
-	PassageiroID string          `json:"passageiro_id"`
-	IDsTrechos   []string        `json:"ids_trechos"`
-	Data         string          `json:"data"`
-	EmpresaID    string          `json:"empresa_id,omitempty"`
-	Recurso      string          `json:"recurso,omitempty"`
-	Itens        []ItemTransacao `json:"itens,omitempty"`
-	Trechos      []Trecho        `json:"trechos,omitempty"`
-	ValorTotal   float64         `json:"valor_total,omitempty"`
+	ID            string          `json:"id"`
+	PassageiroID  string          `json:"passageiro_id"`
+	IDsTrechos    []string        `json:"ids_trechos"`
+	Data          string          `json:"data"`
+	EmpresaID     string          `json:"empresa_id,omitempty"`
+	Recurso       string          `json:"recurso,omitempty"`
+	Itens         []ItemTransacao `json:"itens,omitempty"`
+	Trechos       []Trecho        `json:"trechos,omitempty"`
+	ValorTotal    float64         `json:"valor_total,omitempty"`
+	ValorEscrow   float64         `json:"valor_escrow,omitempty"`
+	StatusViagem  string          `json:"status_viagem,omitempty"` // "ATIVA", "CONCLUIDA", "CANCELADA"
 }
 
 // Constantes de Liderança do Coordenador do 2PC

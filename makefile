@@ -22,14 +22,17 @@ run-teste-integridade: ## Testa a integridade do sistema em cenarios complexos d
 
 ##@ Docker
 
-docker-up: ## Inicializa as três empresas PBL2 em background via Compose
-	docker compose -f docker-compose.pbl2.yml up --build -d
+docker-up: ## Inicializa as três empresas em background via Compose
+	docker compose -f docker-compose.yml up --build -d
 
-docker-down: ## Para e remove os containers PBL2
-	docker compose -f docker-compose.pbl2.yml down
+docker-down: ## Para e remove os containers
+	docker compose -f docker-compose.yml down
+
+docker-cliente-down: ## Para e remove os containers
+	docker compose --profile cli -f docker-compose.yml down
 
 docker-logs: ## Exibe os logs das três empresas
-	docker compose -f docker-compose.pbl2.yml logs -f
+	docker compose -f docker-compose.yml logs -f
 
 ##@ Manutenção
 

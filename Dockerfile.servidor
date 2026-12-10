@@ -3,16 +3,19 @@ FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
-# Copia os arquivos de código
+# Copia os arquivos de código (incluindo o novo pacote blockchain e cmd/cliente)
 COPY go.mod ./
+COPY blockchain/ ./blockchain/
 COPY dominio/ ./dominio/
 COPY protocolo/ ./protocolo/
 COPY servidor/ ./servidor/
 COPY configuracao/ ./configuracao/
 COPY cmd/servidor/ ./cmd/servidor/
+COPY cmd/cliente/ ./cmd/cliente/
 
-# Compila o binário estático
+# Compila os binários estáticos do Servidor e do Cliente CLI
 RUN CGO_ENABLED=0 GOOS=linux go build -o servidor_exe ./cmd/servidor/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o cliente_exe ./cmd/cliente/main.go
 
 # Estágio 2: Imagem final super leve e limpa
 FROM gcr.io/distroless/static-debian12
@@ -21,12 +24,11 @@ WORKDIR /app
 
 COPY config/ ./config/
 
-# Copia o binário compilado do estágio anterior
+# Copia ambos os binários compilados
 COPY --from=builder /app/servidor_exe .
+COPY --from=builder /app/cliente_exe .
 
-# Expõe a porta 8080
 EXPOSE 8080
 EXPOSE 8081
 
-# Executa o servidor (em distroless usamos o caminho direto)
 CMD ["/app/servidor_exe"]

@@ -466,6 +466,30 @@ func HandlerEmpresaComGerenciador(e configuracao.Empresa, g *dominio.Gerenciador
 		escreverJSON(w, http.StatusOK, map[string]string{"status": "bloco anexado ao ledger"})
 	})
 
+	// Endpoint de consulta de Chave Pública Ed25519 de usuários locais (para split de pagamento e avaliações)
+	mux.HandleFunc("/api/v1/usuarios/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			rejeitarMetodo(w, http.MethodGet)
+			return
+		}
+		caminho := strings.TrimPrefix(r.URL.Path, "/api/v1/usuarios/")
+		partes := strings.Split(strings.Trim(caminho, "/"), "/")
+		if len(partes) != 2 || partes[0] == "" || partes[1] != "chave" {
+			escreverJSON(w, http.StatusNotFound, RespostaErroRest{Erro: "recurso de usuário inválido"})
+			return
+		}
+		usuario, existe := g.ObterUsuario(partes[0])
+		if !existe || usuario.ChavePublica == "" {
+			escreverJSON(w, http.StatusNotFound, RespostaErroRest{Erro: "usuário ou chave pública não encontrada"})
+			return
+		}
+		escreverJSON(w, http.StatusOK, RespostaChaveUsuario{
+			UsuarioID:    usuario.ID,
+			EmpresaID:    e.ID,
+			ChavePublica: usuario.ChavePublica,
+		})
+	})
+
 	return mux
 }
 
